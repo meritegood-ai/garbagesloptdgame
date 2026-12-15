@@ -1,6 +1,20 @@
 import * as THREE from 'three';
+import {
+  ENV_INTENSITY,
+  HEMI_INTENSITY,
+  KEY_LIGHT_INTENSITY,
+  QUALITY_PRESETS,
+  QualityPreset,
+  TONE_MAPPING_EXPOSURE,
+} from './graphicsConfig';
+import { disposePbrCache } from './pbrMaterialFactory';
+import { buildArticulatedTolkienTower } from './towerMeshBuilder';
+import { EnemyInstancedRenderer, EnemyRenderSample } from './enemyInstancedRenderer';
+import { applyTolkienSkin, TolkienSkinId } from './skinRegistry';
+import { TacticalOverlayManager } from './tacticalOverlayManager';
+import { CombatVfxPool } from './combatVfxPool';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { audioEngine } from './audio';
+import { audioEngine } from './audioEngine';
 import {
   ALL_RUNESTONES,
   COMBO_META,
@@ -97,6 +111,10 @@ interface ActiveEnemy {
   bossPhaseTimer: number;
   healTimer: number;
   hitFlashTimer: number;
+  heading: THREE.Vector3;
+  animPhase: number;
+  prevYaw: number;
+  turnLean: number;
   statuses: StatusEffectsState;
   lastHitTowerId: string | null;
   lastHitArchetype: TowerArchetype | null;
@@ -196,6 +214,15 @@ export class IronhornGameEngine {
   private eventBus = new TypedEventBus();
 
   private renderer!: THREE.WebGLRenderer;
+  private enemyInstancedRenderer?: EnemyInstancedRenderer;
+  private tacticalOverlays?: TacticalOverlayManager;
+  private combatVfxPool?: CombatVfxPool;
+  private keyLightRef?: THREE.DirectionalLight;
+  private hemiLightRef?: THREE.HemisphereLight;
+  private activePreset: QualityPreset = 'High';
+  private activeSkin: TolkienSkinId = 'ironhorn-watch';
+  private smoothedFps = 60;
+  private smoothedFrameMs = 16.6;
   private scene!: THREE.Scene;
   private camera!: THREE.PerspectiveCamera;
   private isSoftwareGl = false;
@@ -257,6 +284,8 @@ export class IronhornGameEngine {
   // Entities & Pre-warmed Object Pools
   private activeEnemies: ActiveEnemy[] = [];
   private enemyPools = new Map<EnemyArchetype, ActiveEnemy[]>();
+  private enemyRenderSamplePool: EnemyRenderSample[] = [];
+  private activeEnemySamples: EnemyRenderSample[] = [];
   private activeTowers = new Map<string, ActiveTower>(); // keyed by padId
   private towerById = new Map<string, ActiveTower>();
   private projectilePool: PooledProjectile[] = [];
@@ -331,47 +360,89 @@ export class IronhornGameEngine {
     this.renderer = new THREE.WebGLRenderer({
       antialias: !this.isSoftwareGl,
       powerPreference: 'high-performance',
+      stencil: false,
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.toneMappingExposure = TONE_MAPPING_EXPOSURE;
+    const presetCfg = QUALITY_PRESETS['High'];
     this.renderer.setPixelRatio(
-      this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2),
+      this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, presetCfg.maxDpr),
     );
     this.renderer.setSize(width, height);
-    this.renderer.shadowMap.enabled = !this.isSoftwareGl;
+    this.renderer.shadowMap.enabled = !this.isSoftwareGl && presetCfg.enableShadows;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.container.appendChild(this.renderer.domElement);
 
-    // Mandatory studio environment map for PBR metallics
+    this.renderer.domElement.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+    });
+
+    // Procedural highland sky-to-horizon-to-ground gradient dome baked once into PMREM IBL
+    const skyGeo = new THREE.SphereGeometry(40, 24, 16);
+    const skyPos = skyGeo.attributes.position;
+    const skyColors = new Float32Array(skyPos.count * 3);
+    const topCol = new THREE.Color(0x526b84);
+    const horizonCol = new THREE.Color(0x9ca5a8);
+    const groundCol = new THREE.Color(0x2f352d);
+    const tmpCol = new THREE.Color();
+    for (let i = 0; i < skyPos.count; i++) {
+      const ny = skyPos.getY(i) / 40;
+      if (ny >= 0) {
+        tmpCol.copy(horizonCol).lerp(topCol, Math.pow(ny, 0.7));
+      } else {
+        tmpCol.copy(horizonCol).lerp(groundCol, Math.pow(-ny, 0.6));
+      }
+      skyColors[i * 3] = tmpCol.r;
+      skyColors[i * 3 + 1] = tmpCol.g;
+      skyColors[i * 3 + 2] = tmpCol.b;
+    }
+    skyGeo.setAttribute('color', new THREE.BufferAttribute(skyColors, 3));
+    const skyMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide });
+    const skyMesh = new THREE.Mesh(skyGeo, skyMat);
+    const iblScene = new THREE.Scene();
+    iblScene.add(skyMesh);
     const pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environment = pmrem.fromScene(iblScene, 0.04).texture;
+    this.scene.environmentIntensity = ENV_INTENSITY;
     pmrem.dispose();
+    skyGeo.dispose();
+    skyMat.dispose();
 
-    // 3-Point Warm/Cool Alpine Lighting Rig
-    const hemi = new THREE.HemisphereLight(0x9bc4f0, 0x382d24, 0.72);
+    // Naturalistic Highland Lighting Rig (<= 3 primary lights)
+    const hemi = new THREE.HemisphereLight(0x9cb4c9, 0x3b352c, HEMI_INTENSITY);
     this.scene.add(hemi);
+    this.hemiLightRef = hemi;
 
-    const keyLight = new THREE.DirectionalLight(0xfff1d6, 2.05);
+    const keyLight = new THREE.DirectionalLight(0xfff0d4, KEY_LIGHT_INTENSITY);
     keyLight.position.set(-16, 28, 18);
-    keyLight.castShadow = !this.isSoftwareGl;
-    keyLight.shadow.mapSize.set(2048, 2048);
+    keyLight.castShadow = !this.isSoftwareGl && presetCfg.enableShadows;
+    keyLight.shadow.mapSize.set(presetCfg.shadowMapSize, presetCfg.shadowMapSize);
     keyLight.shadow.camera.left = -26;
     keyLight.shadow.camera.right = 26;
     keyLight.shadow.camera.top = 20;
     keyLight.shadow.camera.bottom = -20;
     keyLight.shadow.camera.near = 6;
     keyLight.shadow.camera.far = 75;
-    keyLight.shadow.bias = -0.0005;
-    keyLight.shadow.normalBias = 0.025;
+    keyLight.shadow.bias = -0.0003;
+    keyLight.shadow.normalBias = 0.02;
     this.scene.add(keyLight);
+    this.keyLightRef = keyLight;
 
-    const rimLight = new THREE.DirectionalLight(0x6fa8dc, 0.75);
+    const rimLight = new THREE.DirectionalLight(0x7c9cb8, 0.55);
     rimLight.position.set(22, 16, -20);
     this.scene.add(rimLight);
 
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
     this.arena = buildArenaForLevel(this.currentLevelId, this.scene, maxAniso);
+    this.enemyInstancedRenderer = new EnemyInstancedRenderer(this.scene, maxAniso);
+    this.tacticalOverlays = new TacticalOverlayManager(this.scene);
+    this.combatVfxPool = new CombatVfxPool(this.scene);
+    if (typeof window !== 'undefined') {
+      (window as unknown as Record<string, unknown>).__tdSetSkin = (skinId: TolkienSkinId) => {
+        this.setTolkienSkin(skinId);
+      };
+    }
 
     if (!this.isSoftwareGl) {
       this.renderer.compile(this.scene, this.camera);
@@ -415,6 +486,25 @@ export class IronhornGameEngine {
       }
       this.enemyPools.set(arch, pool);
     });
+
+    // Pre-allocate render sample pool for zero-allocation instanced rendering
+    this.enemyRenderSamplePool.length = 0;
+    for (let i = 0; i < 256; i++) {
+      this.enemyRenderSamplePool.push({
+        id: 0,
+        archetype: EnemyArchetype.GoblinSkirmisher,
+        position: new THREE.Vector3(),
+        heading: new THREE.Vector3(1, 0, 0),
+        phase: 0,
+        scale: 1,
+        chillRatio: 0,
+        hasWard: false,
+        wardRatio: 0,
+        hitFlinch: 0,
+        turnLean: 0,
+        stunned: false,
+      });
+    }
 
     // Pre-warm 64 pooled projectiles
     const projGeo = new THREE.SphereGeometry(0.18, 7, 7);
@@ -556,6 +646,10 @@ export class IronhornGameEngine {
       bossPhaseTimer: 0,
       healTimer: 0,
       hitFlashTimer: 0,
+      heading: new THREE.Vector3(1, 0, 0),
+      animPhase: 0,
+      prevYaw: 0,
+      turnLean: 0,
       statuses: {
         chillTimer: 0,
         chillStrength: 0,
@@ -1099,7 +1193,18 @@ export class IronhornGameEngine {
 
     this.gold -= cost;
     const id = `T_${padId}_${this.nextTowerId++}`;
-    const built = createTowerMesh(archetype, 1, TowerBranch.None);
+    const rig = buildArticulatedTolkienTower(archetype, 1, TowerBranch.None, this.renderer.capabilities.getMaxAnisotropy());
+    const hitGeo = new THREE.CylinderGeometry(0.95, 0.95, 2.2, 8);
+    const hitMat = new THREE.MeshBasicMaterial({ visible: false });
+    const hitMesh = new THREE.Mesh(hitGeo, hitMat);
+    hitMesh.position.y = 1.1;
+    rig.root.add(hitMesh);
+    const built = {
+      root: rig.root,
+      turret: rig.yawGroup,
+      hitMesh,
+      muzzleOffset: rig.muzzleOffset,
+    };
     built.root.position.set(pad.position.x, pad.position.y, pad.position.z);
     built.hitMesh.userData.padId = padId;
     this.scene.add(built.root);
@@ -1204,7 +1309,18 @@ export class IronhornGameEngine {
     if (!pad) return false;
     this.scene.remove(tower.meshRoot);
     disposeObjectTree(tower.meshRoot);
-    const rebuilt = createTowerMesh(tower.state.archetype, nextTier, nextBranch);
+    const rig = buildArticulatedTolkienTower(tower.state.archetype, nextTier, nextBranch, this.renderer.capabilities.getMaxAnisotropy());
+    const hitGeo = new THREE.CylinderGeometry(0.95, 0.95, 2.2, 8);
+    const hitMat = new THREE.MeshBasicMaterial({ visible: false });
+    const hitMesh = new THREE.Mesh(hitGeo, hitMat);
+    hitMesh.position.y = 1.1;
+    rig.root.add(hitMesh);
+    const rebuilt = {
+      root: rig.root,
+      turret: rig.yawGroup,
+      hitMesh,
+      muzzleOffset: rig.muzzleOffset,
+    };
     rebuilt.root.position.set(pad.position.x, pad.position.y, pad.position.z);
     rebuilt.hitMesh.userData.padId = padId;
     this.scene.add(rebuilt.root);
@@ -1399,6 +1515,8 @@ export class IronhornGameEngine {
       this.releaseEnemyToPool(e);
     });
     this.activeEnemies.length = 0;
+    this.activeEnemySamples.length = 0;
+    this.enemyInstancedRenderer?.clear();
 
     // Reset pools
     this.projectilePool.forEach((p) => {
@@ -1600,12 +1718,15 @@ export class IronhornGameEngine {
     };
 
     this.sampleLanePosition(lane, enemy.distance, enemy.position);
+    this.sampleLaneHeading(lane, enemy.distance, enemy.heading);
+    enemy.prevYaw = Math.atan2(enemy.heading.x, enemy.heading.z);
+    enemy.turnLean = 0;
+    enemy.animPhase = (enemy.id * 1.37) % (Math.PI * 2);
     enemy.meshRoot.position.copy(enemy.position);
-    enemy.meshRoot.visible = true;
-    if (enemy.wardMesh) {
-      enemy.wardMesh.visible = enemy.ward > 0;
-    }
-    enemy.bodyMaterials.forEach((m) => m.emissive.setHex(0x000000));
+    enemy.meshRoot.rotation.y = enemy.prevYaw;
+    // Keep individual enemy rig hidden; EnemyInstancedRenderer draws all active enemies & knockouts
+    enemy.meshRoot.visible = false;
+    enemy.meshRoot.updateMatrixWorld(true);
 
     this.activeEnemies.push(enemy);
     this.eventBus.emit('enemy_spawned', {
@@ -1929,6 +2050,26 @@ export class IronhornGameEngine {
       byCombo,
       position: { x: enemy.position.x, y: enemy.position.y, z: enemy.position.z },
     });
+
+    if (this.enemyInstancedRenderer) {
+      const killerPad = killer ? this.levelConfig.padMap[killer.state.padId] : undefined;
+      if (killerPad) {
+        _v1.set(
+          enemy.position.x - killerPad.position.x,
+          0,
+          enemy.position.z - killerPad.position.z,
+        );
+      } else {
+        _v1.copy(enemy.heading);
+      }
+      if (_v1.lengthSq() < 0.001) _v1.copy(enemy.heading);
+      this.enemyInstancedRenderer.spawnKnockout(
+        enemy.archetype,
+        enemy.position,
+        _v1,
+        ENEMY_CONFIGS[enemy.archetype].scale,
+      );
+    }
 
     if (this.pinnedEnemyId === enemy.id) this.pinnedEnemyId = null;
     if (this.hoveredEnemyId === enemy.id) this.hoveredEnemyId = null;
@@ -2301,10 +2442,22 @@ export class IronhornGameEngine {
 
   private tick = (): void => {
     if (this.disposed) return;
+    if (typeof document !== 'undefined' && document.hidden) {
+      audioEngine.setPaused(true);
+      this.lastFrameTs = performance.now();
+      this.frameId = requestAnimationFrame(this.tick);
+      return;
+    }
+    audioEngine.setPaused(this.isPaused);
 
     const now = performance.now();
     const realDt = Math.min(0.05, (now - this.lastFrameTs) / 1000);
     this.lastFrameTs = now;
+    if (realDt > 0.0001) {
+      const instFps = 1 / realDt;
+      this.smoothedFps = this.smoothedFps * 0.9 + instFps * 0.1;
+      this.smoothedFrameMs = this.smoothedFrameMs * 0.9 + realDt * 1000 * 0.1;
+    }
 
     this.updateCamera(realDt);
     this.updateAmbientAnimations(realDt);
@@ -2315,6 +2468,8 @@ export class IronhornGameEngine {
     }
 
     this.updateVfxAndFloaters(realDt);
+    this.combatVfxPool?.update(realDt);
+    this.syncEnemyInstancedRenderer(this.isPaused ? 0 : realDt * this.timeScale);
     this.renderer.render(this.scene, this.camera);
     this.projectWorldOverlays();
 
@@ -2392,8 +2547,39 @@ export class IronhornGameEngine {
     this.camera.lookAt(this.camTarget);
   }
 
+  private readonly _critterQuat = new THREE.Quaternion();
+  private readonly _critterUp = new THREE.Vector3(0, 1, 0);
+  private readonly _critterMat = new THREE.Matrix4();
+
   private updateAmbientAnimations(dt: number): void {
     const t = performance.now() * 0.001;
+    const lw = this.arena.arenaRoot.userData.livingWorld as
+      | {
+          critterMesh: THREE.InstancedMesh;
+          critterHeadMesh: THREE.InstancedMesh;
+          critters: Array<{ x: number; z: number; radius: number; speed: number; phase: number; scale: number; isHobbit: boolean }>;
+        }
+      | undefined;
+    if (lw) {
+      for (let i = 0; i < lw.critters.length; i++) {
+        const c = lw.critters[i];
+        const ang = t * c.speed + c.phase;
+        const cx = c.x + Math.cos(ang) * c.radius;
+        const cz = c.z + Math.sin(ang) * c.radius;
+        const hop = Math.abs(Math.sin(t * 5.0 + c.phase)) * 0.12 * c.scale;
+        _v1.set(cx, 0.28 * c.scale + hop, cz);
+        _v2.set(c.scale, c.scale, c.scale);
+        this._critterQuat.setFromAxisAngle(this._critterUp, -ang);
+        this._critterMat.compose(_v1, this._critterQuat, _v2);
+        lw.critterMesh.setMatrixAt(i, this._critterMat);
+
+        _v1.set(cx, 0.65 * c.scale + hop, cz);
+        this._critterMat.compose(_v1, this._critterQuat, _v2);
+        lw.critterHeadMesh.setMatrixAt(i, this._critterMat);
+      }
+      lw.critterMesh.instanceMatrix.needsUpdate = true;
+      lw.critterHeadMesh.instanceMatrix.needsUpdate = true;
+    }
     // Flicker Citadel braziers gently
     this.arena.citadelBraziers.forEach((b, i) => {
       const s = 0.9 + Math.sin(t * 7 + i * 2) * 0.14;
@@ -2552,25 +2738,24 @@ export class IronhornGameEngine {
         }
       }
 
-      // Hit-flash visual feedback
+      // Hit-flash visual feedback (rendered via EnemyInstancedRenderer hitFlinch)
       if (e.hitFlashTimer > 0) {
-        e.hitFlashTimer -= dt;
-        const flashHex = e.hitFlashTimer > 0 ? 0xaaaaaa : 0x000000;
-        e.bodyMaterials.forEach((m) => m.emissive.setHex(flashHex));
-      }
-
-      // Wing flap animation for Fell Wyverns
-      if (e.wings.length === 2) {
-        const flap = Math.sin(this.simTime * 11 + e.id) * 0.45;
-        e.wings[0].rotation.z = flap;
-        e.wings[1].rotation.z = -flap;
+        e.hitFlashTimer = Math.max(0, e.hitFlashTimer - dt);
       }
 
       // Movement along spline (applies Unstable Bridge +15% speed zone when applicable)
+      let stepDist = 0;
       if (e.statuses.stunTimer <= 0) {
         const slowMult = e.statuses.chillTimer > 0 ? 1 - e.statuses.chillStrength : 1.0;
         const zoneMult = this.getSpeedZoneMultiplier(e);
-        e.distance += e.baseSpeed * slowMult * zoneMult * dt;
+        stepDist = e.baseSpeed * slowMult * zoneMult * dt;
+        e.distance += stepDist;
+      }
+
+      if (e.isAir) {
+        e.animPhase += dt * (e.statuses.stunTimer > 0 ? 1.5 : 4.6);
+      } else {
+        e.animPhase += stepDist * 2.25;
       }
 
       const laneData = this.lanes[e.lane];
@@ -2608,9 +2793,17 @@ export class IronhornGameEngine {
       this.sampleLanePosition(e.lane, e.distance, e.position);
       e.meshRoot.position.copy(e.position);
 
-      // Face along lane direction
-      this.sampleLaneHeading(e.lane, e.distance, _v1);
-      e.meshRoot.rotation.y = Math.atan2(_v1.x, _v1.z);
+      // Face along lane direction and compute turn lean for procedural locomotion
+      this.sampleLaneHeading(e.lane, e.distance, e.heading);
+      const yaw = Math.atan2(e.heading.x, e.heading.z);
+      e.meshRoot.rotation.y = yaw;
+
+      let deltaYaw = yaw - e.prevYaw;
+      if (deltaYaw > Math.PI) deltaYaw -= Math.PI * 2;
+      else if (deltaYaw < -Math.PI) deltaYaw += Math.PI * 2;
+      const targetLean = THREE.MathUtils.clamp((deltaYaw / Math.max(dt, 0.001)) * 0.12, -0.34, 0.34);
+      e.turnLean = THREE.MathUtils.lerp(e.turnLean, targetLean, Math.min(1, dt * 8));
+      e.prevYaw = yaw;
     }
 
     // 3. Step Rime Ward Frozen Ground Runes
@@ -2760,6 +2953,31 @@ export class IronhornGameEngine {
       getWaveConfig(this.waveNumber, this.currentLevelId),
     );
     this.emitHudSnapshot();
+  }
+
+  private syncEnemyInstancedRenderer(animDt: number): void {
+    if (!this.enemyInstancedRenderer) return;
+    this.activeEnemySamples.length = 0;
+    const maxSamples = this.enemyRenderSamplePool.length;
+    for (let i = 0; i < this.activeEnemies.length && this.activeEnemySamples.length < maxSamples; i++) {
+      const e = this.activeEnemies[i];
+      if (!e.alive) continue;
+      const sample = this.enemyRenderSamplePool[this.activeEnemySamples.length];
+      sample.id = e.id;
+      sample.archetype = e.archetype;
+      sample.position.copy(e.position);
+      sample.heading.copy(e.heading);
+      sample.phase = e.animPhase;
+      sample.scale = ENEMY_CONFIGS[e.archetype].scale;
+      sample.chillRatio = e.statuses.chillTimer > 0 ? Math.min(1, e.statuses.chillTimer / 1.5) : 0;
+      sample.hasWard = e.ward > 0.5;
+      sample.wardRatio = e.maxWard > 0 ? Math.min(1, e.ward / e.maxWard) : 0;
+      sample.hitFlinch = e.hitFlashTimer > 0 ? Math.min(1, e.hitFlashTimer / 0.085) : 0;
+      sample.turnLean = e.turnLean;
+      sample.stunned = e.statuses.stunTimer > 0;
+      this.activeEnemySamples.push(sample);
+    }
+    this.enemyInstancedRenderer.update(this.activeEnemySamples, animDt);
   }
 
   private updateVfxAndFloaters(dt: number): void {
@@ -3102,10 +3320,48 @@ export class IronhornGameEngine {
       towers: towersRecord,
       ownedRunestones: [...this.ownedRunestones],
       pendingDraft: this.pendingDraft ? [...this.pendingDraft] : null,
+      perf: {
+        fps: Math.round(this.smoothedFps),
+        frameTimeMs: Number(this.smoothedFrameMs.toFixed(1)),
+        calls: this.renderer.info.render.calls,
+        triangles: this.renderer.info.render.triangles,
+        geometries: this.renderer.info.memory.geometries,
+        textures: this.renderer.info.memory.textures,
+        dpr: Number(this.renderer.getPixelRatio().toFixed(2)),
+        preset: this.activePreset,
+        skin: this.activeSkin,
+      },
       telemetryRows,
       soundMuted: audioEngine.isMuted(),
       bannerMessage: this.bannerMessage,
     });
+  }
+
+  public setQualityPreset(preset: QualityPreset): void {
+    this.activePreset = preset;
+    const cfg = QUALITY_PRESETS[preset];
+    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, cfg.maxDpr));
+    this.renderer.shadowMap.enabled = !this.isSoftwareGl && cfg.enableShadows;
+    this.enemyInstancedRenderer?.setMaxRagdolls(cfg.maxActiveRagdolls);
+    this.combatVfxPool?.setPoolLimit(preset === 'Ultra' ? 480 : preset === 'High' ? 320 : 140);
+    this.emitHudSnapshot();
+  }
+
+  public setTolkienSkin(skinId: TolkienSkinId): void {
+    this.activeSkin = skinId;
+    applyTolkienSkin(
+      skinId,
+      this.scene,
+      this.keyLightRef,
+      this.hemiLightRef,
+      this.renderer.capabilities.getMaxAnisotropy(),
+    );
+    audioEngine.setAmbienceSkin(skinId);
+    this.emitHudSnapshot();
+  }
+
+  public setShowRangeRings(show: boolean): void {
+    this.tacticalOverlays?.setVisible(show);
   }
 
   public dispose(): void {
@@ -3146,6 +3402,12 @@ export class IronhornGameEngine {
     }
 
     this.eventBus.clear();
+    audioEngine.dispose();
+    this.enemyInstancedRenderer?.dispose();
+    this.tacticalOverlays?.dispose();
+    this.combatVfxPool?.dispose();
+    this.scene.environment?.dispose();
+    disposePbrCache();
     this.renderer.dispose();
     if (dom.parentNode === this.container) {
       this.container.removeChild(dom);

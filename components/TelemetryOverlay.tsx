@@ -33,7 +33,7 @@ export function TelemetryOverlay({ hud, onClose }: TelemetryOverlayProps) {
       </div>
 
       {/* Economy & Combat Summary Strip */}
-      <div className="grid grid-cols-4 gap-3 px-4 py-3 border-b border-white/10 text-xs">
+      <div className="grid grid-cols-4 gap-3 px-4 py-3 border-b border-amber-500/20 text-xs bg-[#12161d]">
         <div>
           <div className="text-stone-400 text-[11px]">Wave Total HP</div>
           <div className="font-mono tabular-nums text-sm font-semibold text-stone-100">
@@ -59,6 +59,36 @@ export function TelemetryOverlay({ hud, onClose }: TelemetryOverlayProps) {
           </div>
         </div>
       </div>
+
+      {/* Live WebGL2 Performance & Memory Strip */}
+      {hud.perf && (
+        <div className="grid grid-cols-4 gap-3 px-4 py-2.5 border-b border-amber-500/20 text-xs bg-[#0d1016]">
+          <div>
+            <div className="text-stone-400 text-[10px] uppercase tracking-wider">FPS / Frame</div>
+            <div className="font-mono tabular-nums text-xs font-semibold text-emerald-300">
+              {hud.perf.fps} FPS · {hud.perf.frameTimeMs}ms
+            </div>
+          </div>
+          <div>
+            <div className="text-stone-400 text-[10px] uppercase tracking-wider">Calls / Tris</div>
+            <div className="font-mono tabular-nums text-xs font-semibold text-stone-200">
+              {hud.perf.calls} · {hud.perf.triangles.toLocaleString()}
+            </div>
+          </div>
+          <div>
+            <div className="text-stone-400 text-[10px] uppercase tracking-wider">Geos / Tex</div>
+            <div className="font-mono tabular-nums text-xs font-semibold text-stone-200">
+              {hud.perf.geometries} / {hud.perf.textures}
+            </div>
+          </div>
+          <div>
+            <div className="text-stone-400 text-[10px] uppercase tracking-wider">Preset / DPR</div>
+            <div className="font-mono tabular-nums text-xs font-semibold text-amber-200">
+              {hud.perf.preset} · {hud.perf.dpr}x
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Per-Tower DPG & Overkill Table */}
       <div className="max-h-64 overflow-y-auto px-4 py-2">

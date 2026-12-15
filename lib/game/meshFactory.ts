@@ -1,4 +1,10 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { PBR_TEX_SIZE } from './graphicsConfig';
+import { getTolkienPbrMaterials } from './pbrMaterialFactory';
+import { buildLevel1TerrainAndRoads, sampleLevel1TerrainHeight } from './level1TerrainBuilder';
+import { buildLevel1Landmarks } from './level1LandmarkBuilder';
+import { buildLevel1FoliageAndCrags } from './level1FoliageBuilder';
 import {
   ENEMY_CONFIGS,
   TOWER_CONFIGS,
@@ -168,6 +174,12 @@ export function buildArenaForLevel(
   if (levelId === LevelId.ShatteredCauseway) {
     return buildShatteredCausewayArena(scene, maxAnisotropy);
   }
+  if (levelId === LevelId.SplitMergeChoke) {
+    return buildSplitMergeChokeArena(scene, maxAnisotropy);
+  }
+  if (levelId === LevelId.TwinBranchRejoin) {
+    return buildTwinBranchRejoinArena(scene, maxAnisotropy);
+  }
   return buildIronhornArena(scene, maxAnisotropy);
 }
 
@@ -185,6 +197,12 @@ function buildFlowArrowsForLevel(
     [LaneId.CausewaySWtoSE]: 0x38bdf8,
     [LaneId.CausewaySWtoNE]: 0xa78bfa,
     [LaneId.CausewayAerial]: 0xf87171,
+    [LaneId.ChokeNorthEntry]: 0xfbbf24,
+    [LaneId.ChokeSouthEntry]: 0x38bdf8,
+    [LaneId.ChokeAerial]: 0xf87171,
+    [LaneId.BranchNorth]: 0xfbbf24,
+    [LaneId.BranchSouth]: 0x38bdf8,
+    [LaneId.BranchAerial]: 0xf87171,
   };
 
   (Object.keys(levelCfg.lanes) as LaneId[]).forEach((lane) => {
@@ -248,98 +266,95 @@ function buildPadsForLevel(
     [PadCategory.Standard]: { base: 0x3b4048, rim: 0x94a3b8 },
   };
 
-  const pierMat = new THREE.MeshStandardMaterial({
-    color: 0x262c38,
-    roughness: 0.88,
+  // Shared geometries for per-pad interactive ring and invisible raycast collider
+  const ringGeo = new THREE.TorusGeometry(1.12, 0.065, 6, 20);
+  const hitGeo = new THREE.CylinderGeometry(1.45, 1.45, 1.2, 8);
+  const hitMat = new THREE.MeshBasicMaterial({ visible: false });
+
+  // Shared material for merged static pad stonework (plinths, sockets, overlook pillars, piers)
+  const sharedStoneMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.82,
     metalness: 0.12,
-  });
-  const chasmTrimMat = new THREE.MeshStandardMaterial({
-    color: 0x38bdf8,
-    emissive: 0x0284c7,
-    emissiveIntensity: 0.95,
-    roughness: 0.3,
+    vertexColors: true,
   });
 
+  const stoneParts: THREE.BufferGeometry[] = [];
+  const chasmTrimParts: THREE.BufferGeometry[] = [];
+  const tmpColor = new THREE.Color();
+
+  const appendColoredStone = (
+    rawGeo: THREE.BufferGeometry,
+    hex: number,
+    tx: number,
+    ty: number,
+    tz: number,
+  ) => {
+    const geo = rawGeo.index ? rawGeo.toNonIndexed() : rawGeo;
+    if (geo !== rawGeo) rawGeo.dispose();
+    if (!geo.attributes.uv) {
+      const count = geo.attributes.position.count;
+      geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(count * 2), 2));
+    }
+    geo.translate(tx, ty, tz);
+    const count = geo.attributes.position.count;
+    const colors = new Float32Array(count * 3);
+    tmpColor.setHex(hex);
+    for (let i = 0; i < count; i++) {
+      colors[i * 3] = tmpColor.r;
+      colors[i * 3 + 1] = tmpColor.g;
+      colors[i * 3 + 2] = tmpColor.b;
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    stoneParts.push(geo);
+  };
+
+  let hasTallShadowCaster = isSuspendedChasm;
+
   pads.forEach((pad: BuildPadConfig) => {
+    const { x, y, z } = pad.position;
     const group = new THREE.Group();
-    group.position.set(pad.position.x, pad.position.y, pad.position.z);
+    group.position.set(x, y, z);
 
     // Suspended Chasm Level: every pad stands on a cantilevered stone bastion & deep chasm pier
     if (isSuspendedChasm) {
-      const pierHeight = 14 + pad.position.y;
-      const bastion = new THREE.Mesh(
-        new THREE.CylinderGeometry(1.75, 1.55, 0.55, 8),
-        new THREE.MeshStandardMaterial({ color: 0x3a4252, roughness: 0.82, metalness: 0.14 }),
-      );
-      bastion.position.y = -0.28 - pad.position.y;
-      bastion.receiveShadow = true;
-      bastion.castShadow = true;
-      group.add(bastion);
+      const pierHeight = 14 + y;
+      appendColoredStone(new THREE.CylinderGeometry(1.75, 1.55, 0.55, 8), 0x3a4252, x, -0.28, z);
 
-      const glowCollar = new THREE.Mesh(
-        new THREE.TorusGeometry(1.72, 0.05, 6, 16),
-        chasmTrimMat,
-      );
-      glowCollar.rotation.x = Math.PI / 2;
-      glowCollar.position.y = -0.52 - pad.position.y;
-      group.add(glowCollar);
+      const collarGeo = new THREE.TorusGeometry(1.72, 0.05, 6, 16);
+      collarGeo.rotateX(Math.PI / 2);
+      collarGeo.translate(x, -0.52, z);
+      const collarNonIdx = collarGeo.toNonIndexed();
+      collarGeo.dispose();
+      chasmTrimParts.push(collarNonIdx);
 
-      const pier = new THREE.Mesh(
+      appendColoredStone(
         new THREE.CylinderGeometry(0.95, 1.35, pierHeight, 6),
-        pierMat,
+        0x262c38,
+        x,
+        y - 0.55 - pierHeight * 0.5,
+        z,
       );
-      pier.position.y = -0.55 - pierHeight * 0.5;
-      pier.castShadow = true;
-      group.add(pier);
     }
 
-    // If Elevated Overlook, build a multi-tiered rocky outcrop pillar reaching down to deck level
+    // If Elevated Overlook, merge rocky outcrop pillar & cap ledge reaching down to deck level
     if (pad.category === PadCategory.ElevatedOverlook) {
-      const rockMat = new THREE.MeshStandardMaterial({
-        color: isSuspendedChasm ? 0x363e4d : 0x3e444d,
-        roughness: 0.9,
-        metalness: 0.08,
-      });
-      const crag = new THREE.Mesh(
-        new THREE.CylinderGeometry(1.65, 2.25, pad.position.y, 7),
-        rockMat,
+      hasTallShadowCaster = true;
+      appendColoredStone(
+        new THREE.CylinderGeometry(1.65, 2.25, y, 7),
+        isSuspendedChasm ? 0x363e4d : 0x3e444d,
+        x,
+        y * 0.5,
+        z,
       );
-      crag.position.y = -pad.position.y * 0.5;
-      crag.castShadow = true;
-      crag.receiveShadow = true;
-      group.add(crag);
-
-      const ledge = new THREE.Mesh(
-        new THREE.CylinderGeometry(1.78, 1.88, 0.24, 8),
-        new THREE.MeshStandardMaterial({ color: 0x525a66, roughness: 0.78, metalness: 0.12 }),
-      );
-      ledge.position.y = -0.05;
-      ledge.receiveShadow = true;
-      group.add(ledge);
+      appendColoredStone(new THREE.CylinderGeometry(1.78, 1.88, 0.24, 8), 0x525a66, x, y - 0.05, z);
     }
 
     const palette = padColors[pad.category];
-    const baseMat = new THREE.MeshStandardMaterial({
-      color: palette.base,
-      roughness: 0.72,
-      metalness: 0.18,
-    });
-    const plinth = new THREE.Mesh(new THREE.CylinderGeometry(1.22, 1.38, 0.24, 8), baseMat);
-    plinth.position.y = 0.12;
-    plinth.castShadow = true;
-    plinth.receiveShadow = true;
-    group.add(plinth);
+    appendColoredStone(new THREE.CylinderGeometry(1.22, 1.38, 0.24, 8), palette.base, x, y + 0.12, z);
+    appendColoredStone(new THREE.CylinderGeometry(0.92, 0.98, 0.06, 8), 0x262b33, x, y + 0.25, z);
 
-    // Engraved inner socket plate
-    const socket = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.92, 0.98, 0.06, 8),
-      new THREE.MeshStandardMaterial({ color: 0x262b33, roughness: 0.85, metalness: 0.1 }),
-    );
-    socket.position.y = 0.25;
-    socket.receiveShadow = true;
-    group.add(socket);
-
-    // Glowing status rim ring
+    // Glowing status rim ring (kept per-pad for independent hover/selection emissiveIntensity)
     const ringMat = new THREE.MeshStandardMaterial({
       color: palette.rim,
       emissive: palette.rim,
@@ -347,25 +362,48 @@ function buildPadsForLevel(
       roughness: 0.35,
       metalness: 0.4,
     });
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.12, 0.065, 8, 24), ringMat);
+    const ring = new THREE.Mesh(ringGeo, ringMat);
     ring.rotation.x = Math.PI / 2;
     ring.position.y = 0.26;
     group.add(ring);
 
     // Invisible simplified raycast hit collider on layer 1
-    const hitMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.45, 1.45, 1.2, 10),
-      new THREE.MeshBasicMaterial({ visible: false }),
-    );
-    hitMesh.position.set(pad.position.x, pad.position.y + 0.5, pad.position.z);
+    const hitMesh = new THREE.Mesh(hitGeo, hitMat);
+    hitMesh.position.set(x, y + 0.5, z);
     hitMesh.userData.padId = pad.id;
     hitMesh.layers.set(1);
     arenaRoot.add(hitMesh);
     padHitMeshes.push(hitMesh);
 
     arenaRoot.add(group);
-    padVisuals.set(pad.id, { group, ring, baseMat });
+    padVisuals.set(pad.id, { group, ring, baseMat: sharedStoneMat });
   });
+
+  if (stoneParts.length > 0) {
+    const mergedStone = mergeGeometries(stoneParts, false);
+    stoneParts.forEach((g) => g.dispose());
+    if (mergedStone) {
+      const stoneMesh = new THREE.Mesh(mergedStone, sharedStoneMat);
+      stoneMesh.castShadow = hasTallShadowCaster;
+      stoneMesh.receiveShadow = true;
+      arenaRoot.add(stoneMesh);
+    }
+  }
+
+  if (chasmTrimParts.length > 0) {
+    const mergedTrim = mergeGeometries(chasmTrimParts, false);
+    chasmTrimParts.forEach((g) => g.dispose());
+    if (mergedTrim) {
+      const chasmTrimMat = new THREE.MeshStandardMaterial({
+        color: 0x38bdf8,
+        emissive: 0x0284c7,
+        emissiveIntensity: 0.95,
+        roughness: 0.3,
+      });
+      const trimMesh = new THREE.Mesh(mergedTrim, chasmTrimMat);
+      arenaRoot.add(trimMesh);
+    }
+  }
 
   return { padHitMeshes, padVisuals };
 }
@@ -376,132 +414,144 @@ export function buildIronhornArena(
 ): ArenaBuildResult {
   const levelCfg = getLevelConfig(LevelId.IronhornPass);
   const arenaRoot = new THREE.Group();
-  const terrainTex = createHighlandTexture(maxAnisotropy);
-  const roadTex = createStoneTexture('#525864', '#2e333c', maxAnisotropy);
-  roadTex.repeat.set(20, 1);
+  const pbr = getTolkienPbrMaterials(PBR_TEX_SIZE, maxAnisotropy);
+  const sampleHeight = (x: number, z: number) => sampleLevel1TerrainHeight(x, z, levelCfg);
 
-  // Extended natural highland terrain (140 x 140 fading into alpine horizon fog)
-  const groundGeo = new THREE.PlaneGeometry(140, 140, 28, 28);
-  groundGeo.rotateX(-Math.PI / 2);
-  const posAttr = groundGeo.attributes.position;
-  for (let i = 0; i < posAttr.count; i++) {
-    const x = posAttr.getX(i);
-    const z = posAttr.getZ(i);
-    const edgeDist = Math.max(Math.abs(x) - 21, Math.abs(z) - 15, 0);
-    if (edgeDist > 0) {
-      const ridge =
-        Math.sin(x * 0.14) * Math.cos(z * 0.14) * 2.2 +
-        Math.min(edgeDist * 0.28, 8.5);
-      posAttr.setY(i, Math.max(0, ridge));
-    }
-  }
-  groundGeo.computeVertexNormals();
+  // 1. Continuous 128x128 valley terrain + recessed cobblestone/dirt roads + stone pad plinths
+  buildLevel1TerrainAndRoads(arenaRoot, levelCfg, pbr);
 
-  const groundMat = new THREE.MeshStandardMaterial({
-    map: terrainTex,
-    roughness: 0.92,
-    metalness: 0.04,
-  });
-  const ground = new THREE.Mesh(groundGeo, groundMat);
-  ground.receiveShadow = true;
-  arenaRoot.add(ground);
-
-  // Subtle carved stone battle-pass apron beneath lanes
-  const passPlateMat = new THREE.MeshStandardMaterial({
-    color: 0x2b3138,
-    roughness: 0.88,
-    metalness: 0.06,
-  });
-  const passPlate = new THREE.Mesh(new THREE.BoxGeometry(40, 0.06, 29), passPlateMat);
-  passPlate.position.set(0, 0.02, -0.5);
-  passPlate.receiveShadow = true;
-  arenaRoot.add(passPlate);
-
-  // Build carved stone road ribbons for Primary Ground & North Flank lanes
-  const buildRoadSpline = (lane: LaneId, width: number, tintHex: number) => {
-    const rawPts = levelCfg.lanes[lane];
-    if (!rawPts) return;
-    const pts = rawPts.map((p) => new THREE.Vector3(p.x, 0.08, p.z));
-    const roadMat = new THREE.MeshStandardMaterial({
-      map: roadTex,
-      color: tintHex,
-      roughness: 0.82,
-      metalness: 0.08,
-    });
-    const curbMat = new THREE.MeshStandardMaterial({
-      color: 0x3b424d,
-      roughness: 0.72,
-      metalness: 0.12,
-    });
-
-    for (let i = 0; i < pts.length - 1; i++) {
-      const a = pts[i];
-      const b = pts[i + 1];
-      const dir = new THREE.Vector3().subVectors(b, a);
-      const len = dir.length();
-      const mid = new THREE.Vector3().addVectors(a, b).multiplyScalar(0.5);
-      const angle = Math.atan2(dir.x, dir.z);
-
-      const seg = new THREE.Mesh(new THREE.BoxGeometry(width, 0.08, len + width * 0.45), roadMat);
-      seg.position.set(mid.x, 0.07, mid.z);
-      seg.rotation.y = angle;
-      seg.receiveShadow = true;
-      arenaRoot.add(seg);
-
-      const curbOffset = width * 0.5 + 0.14;
-      const perpX = Math.cos(angle) * curbOffset;
-      const perpZ = -Math.sin(angle) * curbOffset;
-      [-1, 1].forEach((side) => {
-        const curb = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.14, len), curbMat);
-        curb.position.set(mid.x + perpX * side, 0.1, mid.z + perpZ * side);
-        curb.rotation.y = angle;
-        curb.receiveShadow = true;
-        curb.castShadow = true;
-        arenaRoot.add(curb);
-      });
-
-      const cap = new THREE.Mesh(new THREE.CylinderGeometry(width * 0.56, width * 0.6, 0.09, 10), roadMat);
-      cap.position.set(a.x, 0.07, a.z);
-      cap.receiveShadow = true;
-      arenaRoot.add(cap);
-    }
-  };
-
-  buildRoadSpline(LaneId.PrimaryGround, 2.35, 0x8e95a3);
-  buildRoadSpline(LaneId.NorthFlank, 2.05, 0x7d8696);
-
-  // Aerial Corridor visual sky-ribbon
-  const airRaw = levelCfg.lanes[LaneId.AerialCorridor]!;
-  const airPts = airRaw.map((p) => new THREE.Vector3(p.x, p.y - 0.15, p.z));
-  const airCurve = new THREE.CatmullRomCurve3(airPts);
-  const airRibbon = new THREE.Mesh(
-    new THREE.TubeGeometry(airCurve, 40, 0.07, 6, false),
-    new THREE.MeshStandardMaterial({
-      color: 0xf87171,
-      emissive: 0x991b1b,
-      emissiveIntensity: 0.55,
-      transparent: true,
-      opacity: 0.42,
-      roughness: 0.3,
-    }),
-  );
-  arenaRoot.add(airRibbon);
-
+  // 2. Lane flow indicators (no stray diagonal red tube across the arena)
   const flowArrowGroups = buildFlowArrowsForLevel(arenaRoot, levelCfg);
 
-  // East Citadel Gate & West/North Enemy Gates
-  const citadelBraziers = buildCitadelGate(arenaRoot, new THREE.Vector3(18.6, 0, 1.0), 1.0, true);
-  buildEnemyGate(arenaRoot, new THREE.Vector3(-19.2, 0, -3.0), Math.PI / 2, 0x991b1b);
-  buildEnemyGate(arenaRoot, new THREE.Vector3(4.2, 0, -14.2), 0, 0x0ea5e9);
+  // 3. Austere Gondorian Gatehouse, Orc Breach Gates, 3 Valley Cottages & Timber Bridge
+  buildLevel1Landmarks(arenaRoot, pbr, sampleHeight);
+  const citadelBraziers: THREE.Mesh[] = [];
 
-  // 16 Strategic Build Pads
+  // 4. 16 Strategic Build Pads seated on stone plinths
   const { padHitMeshes, padVisuals } = buildPadsForLevel(arenaRoot, levelCfg.pads, false);
 
-  // Natural alpine perimeter
-  buildNaturalPerimeter(arenaRoot);
+  // 5. Instanced multi-tiered conifers, valley oaks, granite crags, boulders & grass tufts
+  buildLevel1FoliageAndCrags(arenaRoot, levelCfg, pbr, sampleHeight);
 
   scene.add(arenaRoot);
   return { arenaRoot, padHitMeshes, padVisuals, flowArrowGroups, citadelBraziers };
+}
+
+function buildTolkienLevel1Landmarks(
+  arenaRoot: THREE.Group,
+  pbr: ReturnType<typeof getTolkienPbrMaterials>,
+): void {
+  // 1. Gondorian Keep Gatehouse (Exit at 18.6, 0, 1.0) — merged ashlar & iron
+  const ashlarGeos: THREE.BufferGeometry[] = [];
+  const ironGeos: THREE.BufferGeometry[] = [];
+  const addBox = (
+    list: THREE.BufferGeometry[],
+    w: number,
+    h: number,
+    d: number,
+    x: number,
+    y: number,
+    z: number,
+  ) => {
+    const g = new THREE.BoxGeometry(w, h, d);
+    g.translate(x, y, z);
+    list.push(g);
+  };
+
+  // Tiered buttresses & crenellated parapet
+  [-2.6, 2.6].forEach((zOff) => {
+    addBox(ashlarGeos, 1.8, 5.2, 1.6, 18.8, 2.6, 1.0 + zOff);
+    addBox(ashlarGeos, 2.2, 1.6, 1.9, 18.6, 0.8, 1.0 + zOff);
+    // Crenellations
+    addBox(ashlarGeos, 0.6, 0.7, 0.6, 18.3, 5.55, 1.0 + zOff - 0.45);
+    addBox(ashlarGeos, 0.6, 0.7, 0.6, 18.3, 5.55, 1.0 + zOff + 0.45);
+  });
+  addBox(ashlarGeos, 1.6, 1.2, 5.8, 18.8, 4.8, 1.0);
+  // Portcullis iron bars
+  for (let i = -2; i <= 2; i++) {
+    addBox(ironGeos, 0.1, 3.6, 0.1, 18.4, 2.2, 1.0 + i * 0.65);
+  }
+  addBox(ironGeos, 0.12, 0.12, 3.4, 18.4, 2.6, 1.0);
+
+  // 2. Orcish Breach Gate (West Spawn at -19.2, 0, -3.0)
+  const timberGeos: THREE.BufferGeometry[] = [];
+  [-2.1, 2.1].forEach((zOff) => {
+    addBox(ashlarGeos, 1.5, 4.2, 1.4, -19.4, 2.1, -3.0 + zOff);
+    addBox(timberGeos, 0.35, 3.8, 0.35, -18.5, 1.9, -3.0 + zOff);
+    addBox(ironGeos, 0.15, 0.85, 0.15, -18.5, 4.1, -3.0 + zOff);
+  });
+  addBox(timberGeos, 0.45, 0.55, 5.2, -18.7, 3.8, -3.0);
+
+  const mergedAshlar = mergeGeometries(ashlarGeos, false);
+  if (mergedAshlar) {
+    const m = new THREE.Mesh(mergedAshlar, pbr.ashlar);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    arenaRoot.add(m);
+  }
+  ashlarGeos.forEach((g) => g.dispose());
+
+  const mergedIron = mergeGeometries(ironGeos, false);
+  if (mergedIron) {
+    const m = new THREE.Mesh(mergedIron, pbr.orcIron);
+    m.castShadow = true;
+    arenaRoot.add(m);
+  }
+  ironGeos.forEach((g) => g.dispose());
+
+  const mergedTimber = mergeGeometries(timberGeos, false);
+  if (mergedTimber) {
+    const m = new THREE.Mesh(mergedTimber, pbr.charredTimber);
+    m.castShadow = true;
+    arenaRoot.add(m);
+  }
+  timberGeos.forEach((g) => g.dispose());
+
+  // Understated Gondorian navy/silver cloth banners + warm torch sconces (<= 4 PointLights)
+  const bannerMat = new THREE.MeshStandardMaterial({ color: 0x1e3a5f, roughness: 0.85, metalness: 0.05 });
+  [-2.6, 2.6].forEach((zOff) => {
+    const banner = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.6, 0.7), bannerMat);
+    banner.position.set(17.85, 3.4, 1.0 + zOff);
+    arenaRoot.add(banner);
+
+    const torchLight = new THREE.PointLight(0xff9b42, 2.2, 9, 2);
+    torchLight.position.set(17.7, 3.6, 1.0 + zOff);
+    torchLight.castShadow = false;
+    arenaRoot.add(torchLight);
+  });
+
+  [-2.1, 2.1].forEach((zOff) => {
+    const orcLight = new THREE.PointLight(0xff7a2e, 2.0, 8, 2);
+    orcLight.position.set(-18.2, 2.6, -3.0 + zOff);
+    orcLight.castShadow = false;
+    arenaRoot.add(orcLight);
+  });
+
+  // 3. Instanced ancient waystones & granite boulders around outer perimeter
+  const wayGeo = new THREE.BoxGeometry(0.65, 1.8, 0.55);
+  const wayInst = new THREE.InstancedMesh(wayGeo, pbr.granite, 8);
+  wayInst.matrixAutoUpdate = false;
+  wayInst.castShadow = true;
+  wayInst.receiveShadow = true;
+  const dummy = new THREE.Object3D();
+  const wayCoords: Array<[number, number, number]> = [
+    [-16.5, -11.5, 0.2],
+    [-8.5, -12.8, -0.15],
+    [11.5, -12.0, 0.3],
+    [16.5, -9.5, -0.2],
+    [-15.5, 11.8, 0.1],
+    [-4.5, 12.6, -0.25],
+    [7.5, 12.2, 0.18],
+    [16.0, 10.5, -0.1],
+  ];
+  wayCoords.forEach(([x, z, rot], idx) => {
+    dummy.position.set(x, 0.9, z);
+    dummy.rotation.set(0, rot, 0);
+    dummy.updateMatrix();
+    wayInst.setMatrixAt(idx, dummy.matrix);
+  });
+  wayInst.instanceMatrix.needsUpdate = true;
+  arenaRoot.add(wayInst);
 }
 
 export function buildShatteredCausewayArena(
@@ -1568,4 +1618,541 @@ export function createEnemyMesh(archetype: EnemyArchetype): {
 
   root.scale.setScalar(cfg.scale);
   return { root, bodyMaterials, wardMesh, wings, hitMesh };
+}
+
+
+export function buildSplitMergeChokeArena(
+  scene: THREE.Scene,
+  maxAnisotropy: number,
+): ArenaBuildResult {
+  const levelCfg = getLevelConfig(LevelId.SplitMergeChoke);
+  const arenaRoot = new THREE.Group();
+
+  const groundTex = createStoneTexture('#2b3b2e', '#1a241c', maxAnisotropy);
+  groundTex.repeat.set(14, 10);
+  const roadTex = createStoneTexture('#4d5563', '#222731', maxAnisotropy);
+  roadTex.repeat.set(8, 1);
+
+  // 1. Flat ground plane (larger map: 76 x 56)
+  const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(76, 56),
+    new THREE.MeshStandardMaterial({
+      map: groundTex,
+      roughness: 0.94,
+      metalness: 0.04,
+    }),
+  );
+  ground.rotation.x = -Math.PI / 2;
+  ground.receiveShadow = true;
+  arenaRoot.add(ground);
+
+  // 2. Stone road segments for both entry lanes + shared corridor
+  const roadMat = new THREE.MeshStandardMaterial({
+    map: roadTex,
+    roughness: 0.85,
+    metalness: 0.08,
+  });
+
+  const addRoadSegment = (a: { x: number; z: number }, b: { x: number; z: number }, width = 2.6) => {
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const len = Math.hypot(dx, dz);
+    if (len < 0.05) return;
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(len + width * 0.45, 0.14, width), roadMat);
+    mesh.position.set((a.x + b.x) / 2, 0.07, (a.z + b.z) / 2);
+    mesh.rotation.y = -Math.atan2(dz, dx);
+    mesh.receiveShadow = true;
+    arenaRoot.add(mesh);
+  };
+
+  const northPts = levelCfg.lanes[LaneId.ChokeNorthEntry] ?? [];
+  for (let i = 0; i < northPts.length - 1; i++) {
+    addRoadSegment(northPts[i], northPts[i + 1], i >= 5 ? 3.0 : 2.4);
+  }
+  const southPts = levelCfg.lanes[LaneId.ChokeSouthEntry] ?? [];
+  for (let i = 0; i < Math.min(5, southPts.length - 1); i++) {
+    addRoadSegment(southPts[i], southPts[i + 1], 2.4);
+  }
+
+  // 3. East Citadel Gate & Braziers
+  const citadelBraziers: THREE.Mesh[] = [];
+  const gateGroup = new THREE.Group();
+  gateGroup.position.set(19.0, 0, 0);
+  const pillarMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.78, metalness: 0.15 });
+  const brazierMat = new THREE.MeshStandardMaterial({
+    color: 0xf97316,
+    emissive: 0xea580c,
+    emissiveIntensity: 1.5,
+    roughness: 0.4,
+  });
+  [-2.3, 2.3].forEach((zOff) => {
+    const pillar = new THREE.Mesh(new THREE.BoxGeometry(1.4, 4.4, 1.4), pillarMat);
+    pillar.position.set(0, 2.2, zOff);
+    pillar.castShadow = true;
+    gateGroup.add(pillar);
+
+    const brazier = new THREE.Mesh(new THREE.SphereGeometry(0.45, 10, 8), brazierMat);
+    brazier.position.set(0, 4.75, zOff);
+    gateGroup.add(brazier);
+    citadelBraziers.push(brazier);
+  });
+  const arch = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.1, 6.2), pillarMat);
+  arch.position.set(0, 4.3, 0);
+  gateGroup.add(arch);
+  arenaRoot.add(gateGroup);
+
+  // 4. Build pad stone bases
+  const padHitMeshes: THREE.Mesh[] = [];
+  const padVisuals = new Map<
+    string,
+    { group: THREE.Group; ring: THREE.Mesh; baseMat: THREE.MeshStandardMaterial }
+  >();
+  levelCfg.pads.forEach((pad) => {
+    const isPrime = pad.category === PadCategory.PrimeJunction;
+    const isOverlook = pad.category === PadCategory.ElevatedOverlook;
+    const baseColor = isPrime ? 0x64748b : isOverlook ? 0x52525b : 0x475569;
+    const padGroup = new THREE.Group();
+    const baseMat = new THREE.MeshStandardMaterial({ color: baseColor, roughness: 0.72, metalness: 0.18 });
+    const padMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.18, 1.32, 0.24, 16),
+      baseMat,
+    );
+    padMesh.position.set(pad.position.x, 0.12, pad.position.z);
+    padMesh.receiveShadow = true;
+    padMesh.userData = { padId: pad.id };
+    padGroup.add(padMesh);
+    padHitMeshes.push(padMesh);
+
+    const ringColor = isPrime ? 0xfbbf24 : isOverlook ? 0x38bdf8 : 0x94a3b8;
+    const ringMesh = new THREE.Mesh(
+      new THREE.RingGeometry(1.22, 1.42, 24),
+      new THREE.MeshBasicMaterial({
+        color: ringColor,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: isPrime ? 0.65 : 0.35,
+      }),
+    );
+    ringMesh.rotation.x = -Math.PI / 2;
+    ringMesh.position.set(pad.position.x, 0.25, pad.position.z);
+    padGroup.add(ringMesh);
+    arenaRoot.add(padGroup);
+    padVisuals.set(pad.id, { group: padGroup, ring: ringMesh, baseMat });
+  });
+
+  // 5. Flow arrows
+  const flowArrowGroups = buildFlowArrowsForLevel(arenaRoot, levelCfg);
+
+  scene.add(arenaRoot);
+  return {
+    arenaRoot,
+    padHitMeshes,
+    padVisuals,
+    flowArrowGroups,
+    citadelBraziers,
+  };
+}
+
+
+export function buildTwinBranchRejoinArena(
+  scene: THREE.Scene,
+  maxAnisotropy: number,
+): ArenaBuildResult {
+  const levelCfg = getLevelConfig(LevelId.TwinBranchRejoin);
+  const arenaRoot = new THREE.Group();
+
+  const groundTex = createStoneTexture('#2a3140', '#181c26', maxAnisotropy);
+  groundTex.repeat.set(14, 10);
+  const roadTex = createStoneTexture('#525b6e', '#262c38', maxAnisotropy);
+  roadTex.repeat.set(8, 1);
+
+  const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(76, 56),
+    new THREE.MeshStandardMaterial({
+      map: groundTex,
+      roughness: 0.94,
+      metalness: 0.05,
+    }),
+  );
+  ground.rotation.x = -Math.PI / 2;
+  ground.receiveShadow = true;
+  arenaRoot.add(ground);
+
+  const roadMat = new THREE.MeshStandardMaterial({
+    map: roadTex,
+    roughness: 0.84,
+    metalness: 0.08,
+  });
+
+  const addRoadSegment = (a: { x: number; z: number }, b: { x: number; z: number }, width = 2.4) => {
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const len = Math.hypot(dx, dz);
+    if (len < 0.05) return;
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(len + width * 0.45, 0.14, width), roadMat);
+    mesh.position.set((a.x + b.x) / 2, 0.07, (a.z + b.z) / 2);
+    mesh.rotation.y = -Math.atan2(dz, dx);
+    mesh.receiveShadow = true;
+    arenaRoot.add(mesh);
+  };
+
+  const northPts = levelCfg.lanes[LaneId.BranchNorth] ?? [];
+  for (let i = 0; i < northPts.length - 1; i++) {
+    addRoadSegment(northPts[i], northPts[i + 1], i < 2 || i >= 8 ? 2.9 : 2.35);
+  }
+  const southPts = levelCfg.lanes[LaneId.BranchSouth] ?? [];
+  for (let i = 2; i < Math.min(8, southPts.length - 1); i++) {
+    addRoadSegment(southPts[i], southPts[i + 1], 2.35);
+  }
+
+  // East Citadel Gate & Braziers
+  const citadelBraziers: THREE.Mesh[] = [];
+  const gateGroup = new THREE.Group();
+  gateGroup.position.set(19.0, 0, 0);
+  const pillarMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.78, metalness: 0.15 });
+  const brazierMat = new THREE.MeshStandardMaterial({
+    color: 0xf97316,
+    emissive: 0xea580c,
+    emissiveIntensity: 1.5,
+    roughness: 0.4,
+  });
+  [-2.3, 2.3].forEach((zOff) => {
+    const pillar = new THREE.Mesh(new THREE.BoxGeometry(1.4, 4.4, 1.4), pillarMat);
+    pillar.position.set(0, 2.2, zOff);
+    pillar.castShadow = true;
+    gateGroup.add(pillar);
+
+    const brazier = new THREE.Mesh(new THREE.SphereGeometry(0.45, 10, 8), brazierMat);
+    brazier.position.set(0, 4.75, zOff);
+    gateGroup.add(brazier);
+    citadelBraziers.push(brazier);
+  });
+  const arch = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.1, 6.2), pillarMat);
+  arch.position.set(0, 4.3, 0);
+  gateGroup.add(arch);
+  arenaRoot.add(gateGroup);
+
+  // Build pads
+  const padHitMeshes: THREE.Mesh[] = [];
+  const padVisuals = new Map<
+    string,
+    { group: THREE.Group; ring: THREE.Mesh; baseMat: THREE.MeshStandardMaterial }
+  >();
+  levelCfg.pads.forEach((pad) => {
+    const isPrime = pad.category === PadCategory.PrimeJunction;
+    const isOverlook = pad.category === PadCategory.ElevatedOverlook;
+    const baseColor = isPrime ? 0x64748b : isOverlook ? 0x52525b : 0x475569;
+    const padGroup = new THREE.Group();
+    const baseMat = new THREE.MeshStandardMaterial({ color: baseColor, roughness: 0.72, metalness: 0.18 });
+    const padMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.18, 1.32, 0.24, 16),
+      baseMat,
+    );
+    padMesh.position.set(pad.position.x, 0.12, pad.position.z);
+    padMesh.receiveShadow = true;
+    padMesh.userData = { padId: pad.id };
+    padGroup.add(padMesh);
+    padHitMeshes.push(padMesh);
+
+    const ringColor = isPrime ? 0xfbbf24 : isOverlook ? 0x38bdf8 : 0x94a3b8;
+    const ringMesh = new THREE.Mesh(
+      new THREE.RingGeometry(1.22, 1.42, 24),
+      new THREE.MeshBasicMaterial({
+        color: ringColor,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: isPrime ? 0.65 : 0.35,
+      }),
+    );
+    ringMesh.rotation.x = -Math.PI / 2;
+    ringMesh.position.set(pad.position.x, 0.25, pad.position.z);
+    padGroup.add(ringMesh);
+    arenaRoot.add(padGroup);
+    padVisuals.set(pad.id, { group: padGroup, ring: ringMesh, baseMat });
+  });
+
+  const flowArrowGroups = buildFlowArrowsForLevel(arenaRoot, levelCfg);
+
+  scene.add(arenaRoot);
+  return {
+    arenaRoot,
+    padHitMeshes,
+    padVisuals,
+    flowArrowGroups,
+    citadelBraziers,
+  };
+}
+
+
+function buildMiddleEarthValleyScenery(
+  arenaRoot: THREE.Group,
+  pbr: ReturnType<typeof getTolkienPbrMaterials>,
+): void {
+  const dummy = new THREE.Object3D();
+
+  // 1. Rolling Hills along outer valley margins (InstancedMesh)
+  const hillGeo = new THREE.SphereGeometry(1, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.5);
+  const hillMat = new THREE.MeshStandardMaterial({ color: 0x3b4d38, roughness: 0.94, metalness: 0.02 });
+  const hillCoords: Array<[number, number, number, number, number]> = [
+    [-22, -16, 7.5, 3.4, 5.5],
+    [-10, -18, 9.0, 4.2, 6.0],
+    [12, -17, 8.5, 3.8, 5.8],
+    [24, -14, 7.0, 3.2, 5.5],
+    [-21, 16, 8.0, 3.6, 5.8],
+    [-6, 18, 9.5, 4.0, 6.2],
+    [10, 17, 8.2, 3.5, 5.5],
+    [23, 15, 7.5, 3.4, 5.5],
+  ];
+  const hillInst = new THREE.InstancedMesh(hillGeo, hillMat, hillCoords.length);
+  hillInst.matrixAutoUpdate = false;
+  hillInst.receiveShadow = true;
+  hillCoords.forEach(([x, z, sx, sy, sz], i) => {
+    dummy.position.set(x, -0.15, z);
+    dummy.rotation.set(0, i * 0.6, 0);
+    dummy.scale.set(sx, sy, sz);
+    dummy.updateMatrix();
+    hillInst.setMatrixAt(i, dummy.matrix);
+  });
+  hillInst.instanceMatrix.needsUpdate = true;
+  arenaRoot.add(hillInst);
+
+  // 2. Cottages / Settlement Outposts (merged stone walls, timber roofs, warm hearth windows)
+  const wallGeos: THREE.BufferGeometry[] = [];
+  const roofGeos: THREE.BufferGeometry[] = [];
+  const windowGeos: THREE.BufferGeometry[] = [];
+  const cottageCoords: Array<[number, number, number]> = [
+    [-7.5, -9.2, 0.18],
+    [6.5, -9.5, -0.22],
+    [-6.0, 9.8, -0.15],
+  ];
+  cottageCoords.forEach(([cx, cz, rot]) => {
+    const body = new THREE.BoxGeometry(2.8, 1.8, 2.2);
+    body.rotateY(rot);
+    body.translate(cx, 0.9, cz);
+    wallGeos.push(body);
+
+    const chimney = new THREE.BoxGeometry(0.55, 3.0, 0.55);
+    chimney.translate(cx + 0.85, 1.5, cz - 0.6);
+    wallGeos.push(chimney);
+
+    const roof = new THREE.ConeGeometry(2.3, 1.35, 4);
+    roof.rotateY(Math.PI / 4 + rot);
+    roof.translate(cx, 2.45, cz);
+    roofGeos.push(roof);
+
+    const win = new THREE.BoxGeometry(0.6, 0.55, 0.16);
+    win.rotateY(rot);
+    win.translate(cx, 1.0, cz + 1.12);
+    windowGeos.push(win);
+  });
+
+  const mergedWalls = mergeGeometries(wallGeos, false);
+  if (mergedWalls) {
+    const m = new THREE.Mesh(mergedWalls, pbr.ashlar);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    arenaRoot.add(m);
+  }
+  wallGeos.forEach((g) => g.dispose());
+
+  const mergedRoofs = mergeGeometries(roofGeos, false);
+  if (mergedRoofs) {
+    const m = new THREE.Mesh(mergedRoofs, pbr.charredTimber);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    arenaRoot.add(m);
+  }
+  roofGeos.forEach((g) => g.dispose());
+
+  const mergedWin = mergeGeometries(windowGeos, false);
+  if (mergedWin) {
+    const winMat = new THREE.MeshStandardMaterial({
+      color: 0xffb347,
+      emissive: 0xd97706,
+      emissiveIntensity: 0.75,
+      roughness: 0.5,
+    });
+    arenaRoot.add(new THREE.Mesh(mergedWin, winMat));
+  }
+  windowGeos.forEach((g) => g.dispose());
+
+  // 3. Woodland Trees (InstancedMesh trunks + canopies)
+  const treeCoords: Array<[number, number, number]> = [
+    [-18.0, -11.5, 1.1],
+    [-16.2, -14.8, 0.95],
+    [-9.5, -14.5, 1.2],
+    [-6.0, -13.2, 1.0],
+    [1.0, -15.0, 1.15],
+    [8.5, -14.2, 1.05],
+    [15.8, -12.0, 1.1],
+    [-17.5, 12.2, 1.05],
+    [-10.2, 14.5, 1.15],
+    [-3.5, 13.8, 0.95],
+    [5.5, 14.2, 1.2],
+    [16.5, 11.8, 1.0],
+  ];
+  const trunkGeo = new THREE.CylinderGeometry(0.14, 0.22, 1.4, 6);
+  const canopyGeo = new THREE.ConeGeometry(0.95, 2.2, 7);
+  const canopyMat = new THREE.MeshStandardMaterial({ color: 0x2d4a32, roughness: 0.9, metalness: 0.02 });
+  const trunkInst = new THREE.InstancedMesh(trunkGeo, pbr.charredTimber, treeCoords.length);
+  const canopyInst = new THREE.InstancedMesh(canopyGeo, canopyMat, treeCoords.length);
+  trunkInst.matrixAutoUpdate = false;
+  canopyInst.matrixAutoUpdate = false;
+  trunkInst.castShadow = true;
+  canopyInst.castShadow = true;
+  treeCoords.forEach(([tx, tz, sc], i) => {
+    dummy.position.set(tx, 0.7 * sc, tz);
+    dummy.rotation.set(0, i * 0.9, 0);
+    dummy.scale.set(sc, sc, sc);
+    dummy.updateMatrix();
+    trunkInst.setMatrixAt(i, dummy.matrix);
+
+    dummy.position.set(tx, 2.1 * sc, tz);
+    dummy.updateMatrix();
+    canopyInst.setMatrixAt(i, dummy.matrix);
+  });
+  trunkInst.instanceMatrix.needsUpdate = true;
+  canopyInst.instanceMatrix.needsUpdate = true;
+  arenaRoot.add(trunkInst);
+  arenaRoot.add(canopyInst);
+
+  // 4. Weathered Granite Rock Outcrops (InstancedMesh)
+  const rockGeo = new THREE.DodecahedronGeometry(0.85, 0);
+  const rockCoords: Array<[number, number, number]> = [
+    [-19.5, -8.5, 1.1],
+    [-12.5, -11.8, 0.85],
+    [3.5, -12.8, 1.0],
+    [17.5, -7.8, 0.95],
+    [-18.0, 9.5, 1.05],
+    [-7.5, 12.2, 0.9],
+    [8.5, 11.8, 1.1],
+    [18.0, 8.2, 0.85],
+  ];
+  const rockInst = new THREE.InstancedMesh(rockGeo, pbr.granite, rockCoords.length);
+  rockInst.matrixAutoUpdate = false;
+  rockInst.castShadow = true;
+  rockInst.receiveShadow = true;
+  rockCoords.forEach(([rx, rz, sc], i) => {
+    dummy.position.set(rx, 0.35 * sc, rz);
+    dummy.rotation.set(i * 0.4, i * 1.1, i * 0.2);
+    dummy.scale.set(sc * 1.2, sc * 0.75, sc);
+    dummy.updateMatrix();
+    rockInst.setMatrixAt(i, dummy.matrix);
+  });
+  rockInst.instanceMatrix.needsUpdate = true;
+  arenaRoot.add(rockInst);
+}
+
+
+export interface AmbientCritter {
+  x: number;
+  z: number;
+  radius: number;
+  speed: number;
+  phase: number;
+  scale: number;
+  isHobbit: boolean;
+}
+
+export function buildMiddleEarthLivingWorld(
+  arenaRoot: THREE.Group,
+  pbr: ReturnType<typeof getTolkienPbrMaterials>,
+): {
+  critterMesh: THREE.InstancedMesh;
+  critterHeadMesh: THREE.InstancedMesh;
+  critters: AmbientCritter[];
+} {
+  const dummy = new THREE.Object3D();
+
+  // 1. Distant Jagged Mountains framing the valley horizon (InstancedMesh)
+  const mtnGeo = new THREE.ConeGeometry(1, 1, 6);
+  const mtnMat = new THREE.MeshStandardMaterial({ color: 0x4b5563, roughness: 0.92, metalness: 0.05 });
+  const mtnCoords: Array<[number, number, number, number]> = [
+    [-32, -26, 9, 14],
+    [-18, -29, 11, 18],
+    [0, -30, 13, 21],
+    [18, -28, 10, 16],
+    [32, -24, 9, 13],
+    [-30, 24, 10, 14],
+    [28, 24, 10, 15],
+  ];
+  const mtnInst = new THREE.InstancedMesh(mtnGeo, mtnMat, mtnCoords.length);
+  mtnInst.matrixAutoUpdate = false;
+  mtnCoords.forEach(([x, z, r, h], i) => {
+    dummy.position.set(x, h * 0.45, z);
+    dummy.rotation.set(0, i * 0.7, 0);
+    dummy.scale.set(r, h, r);
+    dummy.updateMatrix();
+    mtnInst.setMatrixAt(i, dummy.matrix);
+  });
+  mtnInst.instanceMatrix.needsUpdate = true;
+  arenaRoot.add(mtnInst);
+
+  // 2. Winding Stream & Timber/Stone Bridge
+  const streamMat = new THREE.MeshStandardMaterial({
+    color: 0x386680,
+    roughness: 0.25,
+    metalness: 0.15,
+  });
+  const streamSeg = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 44), streamMat);
+  streamSeg.rotation.x = -Math.PI / 2;
+  streamSeg.rotation.z = 0.22;
+  streamSeg.position.set(-10.5, 0.03, 0);
+  arenaRoot.add(streamSeg);
+
+  const bridgeDeck = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.22, 3.4), pbr.charredTimber);
+  bridgeDeck.position.set(-10.5, 0.18, -3.0);
+  bridgeDeck.castShadow = true;
+  bridgeDeck.receiveShadow = true;
+  arenaRoot.add(bridgeDeck);
+
+  // 3. Instanced Grass Tufts
+  const grassGeo = new THREE.ConeGeometry(0.16, 0.42, 4);
+  const grassMat = new THREE.MeshStandardMaterial({ color: 0x4d6b3c, roughness: 0.9 });
+  const grassInst = new THREE.InstancedMesh(grassGeo, grassMat, 48);
+  grassInst.matrixAutoUpdate = false;
+  for (let i = 0; i < 48; i++) {
+    const gx = ((i * 37) % 36) - 18;
+    const gz = (i % 2 === 0 ? 1 : -1) * (8.5 + ((i * 13) % 7));
+    dummy.position.set(gx, 0.2, gz);
+    dummy.rotation.set(0, i * 0.5, 0);
+    dummy.scale.set(1, 0.8 + (i % 3) * 0.25, 1);
+    dummy.updateMatrix();
+    grassInst.setMatrixAt(i, dummy.matrix);
+  }
+  grassInst.instanceMatrix.needsUpdate = true;
+  arenaRoot.add(grassInst);
+
+  // 4. Ambient Hobbits & Woodland Animals (InstancedMesh)
+  const critters: AmbientCritter[] = [
+    { x: -7.5, z: -10.8, radius: 1.8, speed: 0.7, phase: 0.0, scale: 0.72, isHobbit: true },
+    { x: 6.5, z: -11.0, radius: 1.6, speed: 0.65, phase: 1.5, scale: 0.7, isHobbit: true },
+    { x: -6.0, z: 11.2, radius: 1.9, speed: 0.75, phase: 3.1, scale: 0.72, isHobbit: true },
+    { x: -14.0, z: -9.5, radius: 2.4, speed: 0.9, phase: 0.8, scale: 0.52, isHobbit: false },
+    { x: 11.5, z: 10.5, radius: 2.2, speed: 0.85, phase: 2.4, scale: 0.5, isHobbit: false },
+    { x: 2.0, z: -11.5, radius: 2.6, speed: 0.95, phase: 4.2, scale: 0.54, isHobbit: false },
+  ];
+  const bodyGeo = new THREE.BoxGeometry(0.42, 0.52, 0.28);
+  const headGeo = new THREE.SphereGeometry(0.18, 8, 6);
+  const critterMat = new THREE.MeshStandardMaterial({ roughness: 0.82 });
+  const critterMesh = new THREE.InstancedMesh(bodyGeo, critterMat, critters.length);
+  const critterHeadMesh = new THREE.InstancedMesh(headGeo, critterMat, critters.length);
+  critterMesh.castShadow = true;
+  critterMesh.frustumCulled = false;
+  critterHeadMesh.frustumCulled = false;
+
+  const col = new THREE.Color();
+  critters.forEach((c, i) => {
+    col.setHex(c.isHobbit ? 0x6b4c35 : 0xd6d3c9);
+    critterMesh.setColorAt(i, col);
+    col.setHex(c.isHobbit ? 0xd9b38c : 0x44403c);
+    critterHeadMesh.setColorAt(i, col);
+  });
+  if (critterMesh.instanceColor) critterMesh.instanceColor.needsUpdate = true;
+  if (critterHeadMesh.instanceColor) critterHeadMesh.instanceColor.needsUpdate = true;
+
+  arenaRoot.add(critterMesh);
+  arenaRoot.add(critterHeadMesh);
+
+  return { critterMesh, critterHeadMesh, critters };
 }

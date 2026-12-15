@@ -1704,6 +1704,482 @@ export const CAUSEWAY_WAVES: WaveConfig[] = [
   },
 ];
 
+// ==================== LEVEL 3: SPLIT-TO-MERGE CHOKE ====================
+
+export const SPLIT_MERGE_LANE_WAYPOINTS: Partial<Record<LaneId, Vec3Data[]>> = {
+  [LaneId.ChokeNorthEntry]: [
+    { x: -21.5, y: 0.15, z: -10.5 },
+    { x: -15.5, y: 0.15, z: -10.5 },
+    { x: -11.0, y: 0.15, z: -6.5 },
+    { x: -5.5, y: 0.15, z: -6.5 },
+    { x: -1.0, y: 0.15, z: -2.5 },
+    { x: 2.5, y: 0.15, z: 0.0 },
+    { x: 8.0, y: 0.15, z: 0.0 },
+    { x: 13.5, y: 0.15, z: 0.0 },
+    { x: 18.5, y: 0.15, z: 0.0 },
+  ],
+  [LaneId.ChokeSouthEntry]: [
+    { x: -21.5, y: 0.15, z: 10.5 },
+    { x: -15.5, y: 0.15, z: 10.5 },
+    { x: -11.0, y: 0.15, z: 6.5 },
+    { x: -5.5, y: 0.15, z: 6.5 },
+    { x: -1.0, y: 0.15, z: 2.5 },
+    { x: 2.5, y: 0.15, z: 0.0 },
+    { x: 8.0, y: 0.15, z: 0.0 },
+    { x: 13.5, y: 0.15, z: 0.0 },
+    { x: 18.5, y: 0.15, z: 0.0 },
+  ],
+  [LaneId.ChokeAerial]: [
+    { x: -20.0, y: 4.4, z: -7.5 },
+    { x: -6.0, y: 4.5, z: -2.5 },
+    { x: 6.0, y: 4.5, z: 0.0 },
+    { x: 18.5, y: 3.6, z: 0.0 },
+  ],
+};
+
+// 16 Pads: 6 Early Split Corners + 4 Merge Junction Kill-Box + 6 Shared Corridor
+const RAW_SPLIT_MERGE_PADS: Array<Omit<BuildPadConfig, 'adjacentPadIds'>> = [
+  // Early North Corners
+  { id: 'M_N1', label: 'North Bend West', category: PadCategory.Chokepoint, position: { x: -13.2, y: 0, z: -8.2 }, rangeBonusMultiplier: 1.0 },
+  { id: 'M_N2', label: 'North Ridge Corner', category: PadCategory.ElevatedOverlook, position: { x: -8.2, y: 0, z: -8.8 }, rangeBonusMultiplier: 1.06 },
+  { id: 'M_N3', label: 'North Funnel Corner', category: PadCategory.Chokepoint, position: { x: -3.2, y: 0, z: -4.5 }, rangeBonusMultiplier: 1.0 },
+  // Early South Corners
+  { id: 'M_S1', label: 'South Bend West', category: PadCategory.Chokepoint, position: { x: -13.2, y: 0, z: 8.2 }, rangeBonusMultiplier: 1.0 },
+  { id: 'M_S2', label: 'South Ridge Corner', category: PadCategory.ElevatedOverlook, position: { x: -8.2, y: 0, z: 8.8 }, rangeBonusMultiplier: 1.06 },
+  { id: 'M_S3', label: 'South Funnel Corner', category: PadCategory.Chokepoint, position: { x: -3.2, y: 0, z: 4.5 }, rangeBonusMultiplier: 1.0 },
+  // Merge Junction Kill-Box (prime primer/slow/detonator overlap)
+  { id: 'M_J1', label: 'Merge North Lip', category: PadCategory.PrimeJunction, position: { x: 0.8, y: 0, z: -2.6 }, rangeBonusMultiplier: 1.05 },
+  { id: 'M_J2', label: 'Merge South Lip', category: PadCategory.PrimeJunction, position: { x: 0.8, y: 0, z: 2.6 }, rangeBonusMultiplier: 1.05 },
+  { id: 'M_J3', label: 'Kill-Box North', category: PadCategory.PrimeJunction, position: { x: 4.6, y: 0, z: -2.4 }, rangeBonusMultiplier: 1.05 },
+  { id: 'M_J4', label: 'Kill-Box South', category: PadCategory.PrimeJunction, position: { x: 4.6, y: 0, z: 2.4 }, rangeBonusMultiplier: 1.05 },
+  // Shared Killing Corridor & Rear Gate
+  { id: 'M_C1', label: 'Corridor Mid North', category: PadCategory.Chokepoint, position: { x: 8.2, y: 0, z: -2.6 }, rangeBonusMultiplier: 1.0 },
+  { id: 'M_C2', label: 'Corridor Mid South', category: PadCategory.Chokepoint, position: { x: 8.2, y: 0, z: 2.6 }, rangeBonusMultiplier: 1.0 },
+  { id: 'M_C3', label: 'Corridor East North', category: PadCategory.Standard, position: { x: 12.0, y: 0, z: -2.6 }, rangeBonusMultiplier: 1.0 },
+  { id: 'M_C4', label: 'Corridor East South', category: PadCategory.Standard, position: { x: 12.0, y: 0, z: 2.6 }, rangeBonusMultiplier: 1.0 },
+  { id: 'M_R1', label: 'Citadel North Flank', category: PadCategory.Standard, position: { x: 15.6, y: 0, z: -2.4 }, rangeBonusMultiplier: 1.0 },
+  { id: 'M_R2', label: 'Citadel South Flank', category: PadCategory.Standard, position: { x: 15.6, y: 0, z: 2.4 }, rangeBonusMultiplier: 1.0 },
+];
+
+export const SPLIT_MERGE_BUILD_PADS: BuildPadConfig[] = RAW_SPLIT_MERGE_PADS.map((pad) => {
+  const adjacentPadIds = RAW_SPLIT_MERGE_PADS.filter((other) => {
+    if (other.id === pad.id) return false;
+    const dx = other.position.x - pad.position.x;
+    const dz = other.position.z - pad.position.z;
+    return Math.hypot(dx, dz) <= ADJACENCY_LINK_RADIUS;
+  }).map((o) => o.id);
+  return { ...pad, adjacentPadIds };
+});
+export const SPLIT_MERGE_BUILD_PAD_MAP: Record<string, BuildPadConfig> = Object.fromEntries(
+  SPLIT_MERGE_BUILD_PADS.map((p) => [p.id, p]),
+);
+
+export const SPLIT_MERGE_WAVES: WaveConfig[] = [
+  {
+    waveNumber: 1,
+    title: 'Split Vanguard',
+    subtitle: 'Scouts probe both North and South approaches before converging.',
+    clearBonusGold: 55,
+    dropsRunestone: false,
+    hpMultiplier: 1.0,
+    defenseMultiplier: 1.0,
+    groups: [
+      { lane: LaneId.ChokeNorthEntry, enemy: EnemyArchetype.GoblinSkirmisher, count: 6, interval: 1.05, startDelay: 0.4 },
+      { lane: LaneId.ChokeSouthEntry, enemy: EnemyArchetype.GoblinSkirmisher, count: 6, interval: 1.05, startDelay: 0.8 },
+    ],
+  },
+  {
+    waveNumber: 2,
+    title: 'Twin Brood Rush',
+    subtitle: 'Fast Broodlings test early corner coverage on both flanks.',
+    clearBonusGold: 62,
+    dropsRunestone: false,
+    hpMultiplier: 1.05,
+    defenseMultiplier: 1.0,
+    groups: [
+      { lane: LaneId.ChokeNorthEntry, enemy: EnemyArchetype.Broodling, count: 7, interval: 0.85, startDelay: 0.3 },
+      { lane: LaneId.ChokeSouthEntry, enemy: EnemyArchetype.Broodling, count: 7, interval: 0.85, startDelay: 0.6 },
+    ],
+  },
+  {
+    waveNumber: 3,
+    title: 'Armored Pincer',
+    subtitle: 'Ironclad Orcs march down both lanes into the merge junction.',
+    clearBonusGold: 70,
+    dropsRunestone: false,
+    hpMultiplier: 1.1,
+    defenseMultiplier: 1.0,
+    groups: [
+      { lane: LaneId.ChokeNorthEntry, enemy: EnemyArchetype.IroncladOrc, count: 4, interval: 1.5, startDelay: 0.5 },
+      { lane: LaneId.ChokeSouthEntry, enemy: EnemyArchetype.IroncladOrc, count: 4, interval: 1.5, startDelay: 1.0 },
+      { lane: LaneId.ChokeNorthEntry, enemy: EnemyArchetype.GoblinSkirmisher, count: 6, interval: 0.8, startDelay: 2.0 },
+    ],
+  },
+  {
+    waveNumber: 4,
+    title: 'Highland Wing',
+    subtitle: 'Fell Wyverns soar over the split while ground forces press.',
+    clearBonusGold: 75,
+    dropsRunestone: true,
+    hpMultiplier: 1.15,
+    defenseMultiplier: 1.05,
+    groups: [
+      { lane: LaneId.ChokeAerial, enemy: EnemyArchetype.FellWyvern, count: 6, interval: 1.1, startDelay: 0.5 },
+      { lane: LaneId.ChokeSouthEntry, enemy: EnemyArchetype.GoblinSkirmisher, count: 9, interval: 0.75, startDelay: 1.0 },
+    ],
+  },
+  {
+    waveNumber: 5,
+    title: 'Converged Phalanx',
+    subtitle: 'Primer + Detonator combos shine as both lanes pack the kill-box.',
+    clearBonusGold: 82,
+    dropsRunestone: false,
+    hpMultiplier: 1.25,
+    defenseMultiplier: 1.05,
+    groups: [
+      { lane: LaneId.ChokeNorthEntry, enemy: EnemyArchetype.IroncladOrc, count: 5, interval: 1.35, startDelay: 0.4 },
+      { lane: LaneId.ChokeSouthEntry, enemy: EnemyArchetype.IroncladOrc, count: 5, interval: 1.35, startDelay: 0.9 },
+      { lane: LaneId.ChokeNorthEntry, enemy: EnemyArchetype.Broodling, count: 8, interval: 0.7, startDelay: 1.8 },
+    ],
+  },
+  {
+    waveNumber: 6,
+    title: 'Warded Cultists',
+    subtitle: 'Dark Shamans and Wraith-Warded Cultists test magic & physical balance.',
+    clearBonusGold: 90,
+    dropsRunestone: false,
+    hpMultiplier: 1.35,
+    defenseMultiplier: 1.1,
+    groups: [
+      { lane: LaneId.ChokeNorthEntry, enemy: EnemyArchetype.DarkShaman, count: 5, interval: 1.05, startDelay: 0.4 },
+      { lane: LaneId.ChokeSouthEntry, enemy: EnemyArchetype.WraithWardedCultist, count: 6, interval: 1.15, startDelay: 0.8 },
+    ],
+  },
+  {
+    waveNumber: 7,
+    title: 'Sky & Stone',
+    subtitle: 'Simultaneous aerial and armored ground pressure.',
+    clearBonusGold: 96,
+    dropsRunestone: false,
+    hpMultiplier: 1.45,
+    defenseMultiplier: 1.1,
+    groups: [
+      { lane: LaneId.ChokeAerial, enemy: EnemyArchetype.FellWyvern, count: 9, interval: 0.95, startDelay: 0.4 },
+      { lane: LaneId.ChokeNorthEntry, enemy: EnemyArchetype.IroncladOrc, count: 6, interval: 1.25, startDelay: 1.0 },
+      { lane: LaneId.ChokeSouthEntry, enemy: EnemyArchetype.BroodSpider, count: 5, interval: 1.1, startDelay: 1.4 },
+    ],
+  },
+  {
+    waveNumber: 8,
+    title: 'Troll Escort',
+    subtitle: 'An Armored Siege Troll leads the North column.',
+    clearBonusGold: 105,
+    dropsRunestone: true,
+    hpMultiplier: 1.55,
+    defenseMultiplier: 1.15,
+    groups: [
+      { lane: LaneId.ChokeNorthEntry, enemy: EnemyArchetype.ArmoredSiegeTroll, count: 1, interval: 2.0, startDelay: 0.5 },
+      { lane: LaneId.ChokeSouthEntry, enemy: EnemyArchetype.IroncladOrc, count: 7, interval: 1.1, startDelay: 1.0 },
+      { lane: LaneId.ChokeNorthEntry, enemy: EnemyArchetype.WraithWardedCultist, count: 6, interval: 1.0, startDelay: 2.2 },
+    ],
+  },
+  {
+    waveNumber: 9,
+    title: 'Relentless Surge',
+    subtitle: 'Dense mixed waves flood both approaches.',
+    clearBonusGold: 112,
+    dropsRunestone: false,
+    hpMultiplier: 1.7,
+    defenseMultiplier: 1.15,
+    groups: [
+      { lane: LaneId.ChokeNorthEntry, enemy: EnemyArchetype.BroodSpider, count: 7, interval: 0.85, startDelay: 0.3 },
+      { lane: LaneId.ChokeSouthEntry, enemy: EnemyArchetype.DarkShaman, count: 7, interval: 0.9, startDelay: 0.7 },
+      { lane: LaneId.ChokeAerial, enemy: EnemyArchetype.FellWyvern, count: 8, interval: 0.9, startDelay: 1.5 },
+    ],
+  },
+  {
+    waveNumber: 10,
+    title: 'Twin Juggernauts',
+    subtitle: 'Siege Trolls on both flanks converge at the kill-box.',
+    clearBonusGold: 120,
+    dropsRunestone: false,
+    hpMultiplier: 1.9,
+    defenseMultiplier: 1.2,
+    groups: [
+      { lane: LaneId.ChokeNorthEntry, enemy: EnemyArchetype.ArmoredSiegeTroll, count: 1, interval: 2.0, startDelay: 0.5 },
+      { lane: LaneId.ChokeSouthEntry, enemy: EnemyArchetype.ArmoredSiegeTroll, count: 1, interval: 2.0, startDelay: 1.2 },
+      { lane: LaneId.ChokeNorthEntry, enemy: EnemyArchetype.IroncladOrc, count: 8, interval: 1.0, startDelay: 2.5 },
+    ],
+  },
+  {
+    waveNumber: 11,
+    title: 'Apex Convergence',
+    subtitle: 'Every lane erupts before the final boss.',
+    clearBonusGold: 130,
+    dropsRunestone: false,
+    hpMultiplier: 2.1,
+    defenseMultiplier: 1.25,
+    groups: [
+      { lane: LaneId.ChokeNorthEntry, enemy: EnemyArchetype.WraithWardedCultist, count: 9, interval: 0.9, startDelay: 0.4 },
+      { lane: LaneId.ChokeSouthEntry, enemy: EnemyArchetype.IroncladOrc, count: 10, interval: 0.95, startDelay: 0.8 },
+      { lane: LaneId.ChokeAerial, enemy: EnemyArchetype.FellWyvern, count: 10, interval: 0.8, startDelay: 1.2 },
+    ],
+  },
+  {
+    waveNumber: 12,
+    title: 'Split-to-Merge Warlord',
+    subtitle: 'The Warlord marches with a full converged escort!',
+    clearBonusGold: 150,
+    dropsRunestone: true,
+    hpMultiplier: 2.45,
+    defenseMultiplier: 1.3,
+    groups: [
+      { lane: LaneId.ChokeNorthEntry, enemy: EnemyArchetype.ArmoredSiegeTroll, count: 2, interval: 3.0, startDelay: 0.5 },
+      { lane: LaneId.ChokeSouthEntry, enemy: EnemyArchetype.ArmoredSiegeTroll, count: 1, interval: 2.0, startDelay: 1.5 },
+      { lane: LaneId.ChokeNorthEntry, enemy: EnemyArchetype.DarkShaman, count: 8, interval: 0.8, startDelay: 2.5 },
+      { lane: LaneId.ChokeSouthEntry, enemy: EnemyArchetype.WraithWardedCultist, count: 8, interval: 0.85, startDelay: 3.0 },
+      { lane: LaneId.ChokeAerial, enemy: EnemyArchetype.FellWyvern, count: 9, interval: 0.8, startDelay: 3.5 },
+    ],
+  },
+];
+
+// ==================== LEVEL 4: TWIN-BRANCH REJOIN ====================
+
+export const TWIN_BRANCH_LANE_WAYPOINTS: Partial<Record<LaneId, Vec3Data[]>> = {
+  [LaneId.BranchNorth]: [
+    { x: -21.5, y: 0.15, z: 0.0 },
+    { x: -16.5, y: 0.15, z: 0.0 },
+    { x: -13.5, y: 0.15, z: 0.0 },
+    { x: -10.5, y: 0.15, z: -6.5 },
+    { x: -5.0, y: 0.15, z: -9.5 },
+    { x: 1.5, y: 0.15, z: -7.0 },
+    { x: 6.5, y: 0.15, z: -9.0 },
+    { x: 10.5, y: 0.15, z: -4.5 },
+    { x: 13.0, y: 0.15, z: 0.0 },
+    { x: 18.5, y: 0.15, z: 0.0 },
+  ],
+  [LaneId.BranchSouth]: [
+    { x: -21.5, y: 0.15, z: 0.0 },
+    { x: -16.5, y: 0.15, z: 0.0 },
+    { x: -13.5, y: 0.15, z: 0.0 },
+    { x: -10.5, y: 0.15, z: 6.5 },
+    { x: -5.0, y: 0.15, z: 9.5 },
+    { x: 1.5, y: 0.15, z: 7.0 },
+    { x: 6.5, y: 0.15, z: 9.0 },
+    { x: 10.5, y: 0.15, z: 4.5 },
+    { x: 13.0, y: 0.15, z: 0.0 },
+    { x: 18.5, y: 0.15, z: 0.0 },
+  ],
+  [LaneId.BranchAerial]: [
+    { x: -20.0, y: 4.4, z: 0.0 },
+    { x: -5.0, y: 4.5, z: 3.5 },
+    { x: 7.5, y: 4.5, z: -2.5 },
+    { x: 18.5, y: 3.6, z: 0.0 },
+  ],
+};
+
+// 16 Pads: 2 Early Split + 5 North Bends + 5 South Bends + 4 Late Rejoin Choke
+const RAW_TWIN_BRANCH_PADS: Array<Omit<BuildPadConfig, 'adjacentPadIds'>> = [
+  { id: 'B_E1', label: 'Split Gate North', category: PadCategory.Chokepoint, position: { x: -15.2, y: 0, z: -2.5 }, rangeBonusMultiplier: 1.0 },
+  { id: 'B_E2', label: 'Split Gate South', category: PadCategory.Chokepoint, position: { x: -15.2, y: 0, z: 2.5 }, rangeBonusMultiplier: 1.0 },
+  { id: 'B_N1', label: 'North Bend Entry', category: PadCategory.Standard, position: { x: -8.0, y: 0, z: -6.8 }, rangeBonusMultiplier: 1.0 },
+  { id: 'B_N2', label: 'North Apex', category: PadCategory.ElevatedOverlook, position: { x: -4.8, y: 0, z: -11.8 }, rangeBonusMultiplier: 1.06 },
+  { id: 'B_N3', label: 'North Inner Elbow', category: PadCategory.Chokepoint, position: { x: -1.6, y: 0, z: -6.2 }, rangeBonusMultiplier: 1.0 },
+  { id: 'B_N4', label: 'North Outer Crest', category: PadCategory.ElevatedOverlook, position: { x: 4.2, y: 0, z: -10.5 }, rangeBonusMultiplier: 1.06 },
+  { id: 'B_N5', label: 'North Rejoin Turn', category: PadCategory.Chokepoint, position: { x: 8.6, y: 0, z: -6.2 }, rangeBonusMultiplier: 1.0 },
+  { id: 'B_S1', label: 'South Bend Entry', category: PadCategory.Standard, position: { x: -8.0, y: 0, z: 6.8 }, rangeBonusMultiplier: 1.0 },
+  { id: 'B_S2', label: 'South Apex', category: PadCategory.ElevatedOverlook, position: { x: -4.8, y: 0, z: 11.8 }, rangeBonusMultiplier: 1.06 },
+  { id: 'B_S3', label: 'South Inner Elbow', category: PadCategory.Chokepoint, position: { x: -1.6, y: 0, z: 6.2 }, rangeBonusMultiplier: 1.0 },
+  { id: 'B_S4', label: 'South Outer Crest', category: PadCategory.ElevatedOverlook, position: { x: 4.2, y: 0, z: 10.5 }, rangeBonusMultiplier: 1.06 },
+  { id: 'B_S5', label: 'South Rejoin Turn', category: PadCategory.Chokepoint, position: { x: 8.6, y: 0, z: 6.2 }, rangeBonusMultiplier: 1.0 },
+  { id: 'B_R1', label: 'Rejoin Choke North', category: PadCategory.PrimeJunction, position: { x: 11.4, y: 0, z: -2.3 }, rangeBonusMultiplier: 1.06 },
+  { id: 'B_R2', label: 'Rejoin Choke South', category: PadCategory.PrimeJunction, position: { x: 11.4, y: 0, z: 2.3 }, rangeBonusMultiplier: 1.06 },
+  { id: 'B_R3', label: 'Citadel Approach North', category: PadCategory.PrimeJunction, position: { x: 15.6, y: 0, z: -2.4 }, rangeBonusMultiplier: 1.04 },
+  { id: 'B_R4', label: 'Citadel Approach South', category: PadCategory.PrimeJunction, position: { x: 15.6, y: 0, z: 2.4 }, rangeBonusMultiplier: 1.04 },
+];
+
+export const TWIN_BRANCH_BUILD_PADS: BuildPadConfig[] = RAW_TWIN_BRANCH_PADS.map((pad) => {
+  const adjacentPadIds = RAW_TWIN_BRANCH_PADS.filter((other) => {
+    if (other.id === pad.id) return false;
+    const dx = other.position.x - pad.position.x;
+    const dz = other.position.z - pad.position.z;
+    return Math.hypot(dx, dz) <= ADJACENCY_LINK_RADIUS;
+  }).map((o) => o.id);
+  return { ...pad, adjacentPadIds };
+});
+export const TWIN_BRANCH_BUILD_PAD_MAP: Record<string, BuildPadConfig> = Object.fromEntries(
+  TWIN_BRANCH_BUILD_PADS.map((p) => [p.id, p]),
+);
+
+export const TWIN_BRANCH_WAVES: WaveConfig[] = [
+  {
+    waveNumber: 1,
+    title: 'Forking Scouts',
+    subtitle: 'Goblin Skirmishers split at the West gate across both branches.',
+    clearBonusGold: 58,
+    dropsRunestone: false,
+    hpMultiplier: 1.0,
+    defenseMultiplier: 1.0,
+    groups: [
+      { lane: LaneId.BranchNorth, enemy: EnemyArchetype.GoblinSkirmisher, count: 6, interval: 1.0, startDelay: 0.4 },
+      { lane: LaneId.BranchSouth, enemy: EnemyArchetype.GoblinSkirmisher, count: 6, interval: 1.0, startDelay: 0.9 },
+    ],
+  },
+  {
+    waveNumber: 2,
+    title: 'Branching Brood',
+    subtitle: 'Fast Broodlings race around the outer bends toward the late rejoin.',
+    clearBonusGold: 64,
+    dropsRunestone: false,
+    hpMultiplier: 1.05,
+    defenseMultiplier: 1.0,
+    groups: [
+      { lane: LaneId.BranchNorth, enemy: EnemyArchetype.Broodling, count: 8, interval: 0.8, startDelay: 0.3 },
+      { lane: LaneId.BranchSouth, enemy: EnemyArchetype.Broodling, count: 8, interval: 0.8, startDelay: 0.7 },
+    ],
+  },
+  {
+    waveNumber: 3,
+    title: 'Ironclad Divergence',
+    subtitle: 'Armored Orcs force you to balance branch coverage vs. rejoin upgrades.',
+    clearBonusGold: 72,
+    dropsRunestone: false,
+    hpMultiplier: 1.12,
+    defenseMultiplier: 1.02,
+    groups: [
+      { lane: LaneId.BranchNorth, enemy: EnemyArchetype.IroncladOrc, count: 4, interval: 1.45, startDelay: 0.5 },
+      { lane: LaneId.BranchSouth, enemy: EnemyArchetype.IroncladOrc, count: 4, interval: 1.45, startDelay: 1.0 },
+      { lane: LaneId.BranchNorth, enemy: EnemyArchetype.GoblinSkirmisher, count: 6, interval: 0.8, startDelay: 2.0 },
+    ],
+  },
+  {
+    waveNumber: 4,
+    title: 'Wyvern Crosswind',
+    subtitle: 'Fell Wyverns cut diagonally over the separated mid-lanes.',
+    clearBonusGold: 78,
+    dropsRunestone: true,
+    hpMultiplier: 1.18,
+    defenseMultiplier: 1.05,
+    groups: [
+      { lane: LaneId.BranchAerial, enemy: EnemyArchetype.FellWyvern, count: 7, interval: 1.05, startDelay: 0.4 },
+      { lane: LaneId.BranchSouth, enemy: EnemyArchetype.GoblinSkirmisher, count: 9, interval: 0.75, startDelay: 1.0 },
+    ],
+  },
+  {
+    waveNumber: 5,
+    title: 'Rejoin Ambush',
+    subtitle: 'Heavy columns converge at the late choke—prime and detonate.',
+    clearBonusGold: 85,
+    dropsRunestone: false,
+    hpMultiplier: 1.28,
+    defenseMultiplier: 1.08,
+    groups: [
+      { lane: LaneId.BranchNorth, enemy: EnemyArchetype.IroncladOrc, count: 5, interval: 1.3, startDelay: 0.4 },
+      { lane: LaneId.BranchSouth, enemy: EnemyArchetype.IroncladOrc, count: 5, interval: 1.3, startDelay: 0.9 },
+      { lane: LaneId.BranchSouth, enemy: EnemyArchetype.Broodling, count: 8, interval: 0.7, startDelay: 1.8 },
+    ],
+  },
+  {
+    waveNumber: 6,
+    title: 'Shaman & Cultist',
+    subtitle: 'Dark Shamans and Wraith-Warded Cultists split down opposite arms.',
+    clearBonusGold: 92,
+    dropsRunestone: false,
+    hpMultiplier: 1.38,
+    defenseMultiplier: 1.1,
+    groups: [
+      { lane: LaneId.BranchNorth, enemy: EnemyArchetype.DarkShaman, count: 6, interval: 1.0, startDelay: 0.4 },
+      { lane: LaneId.BranchSouth, enemy: EnemyArchetype.WraithWardedCultist, count: 6, interval: 1.1, startDelay: 0.8 },
+    ],
+  },
+  {
+    waveNumber: 7,
+    title: 'Broodmother Swarm',
+    subtitle: 'Brood Spiders & Wyverns test sustained AoE and anti-air.',
+    clearBonusGold: 98,
+    dropsRunestone: false,
+    hpMultiplier: 1.48,
+    defenseMultiplier: 1.12,
+    groups: [
+      { lane: LaneId.BranchAerial, enemy: EnemyArchetype.FellWyvern, count: 9, interval: 0.9, startDelay: 0.4 },
+      { lane: LaneId.BranchNorth, enemy: EnemyArchetype.BroodSpider, count: 6, interval: 1.1, startDelay: 1.0 },
+      { lane: LaneId.BranchSouth, enemy: EnemyArchetype.IroncladOrc, count: 6, interval: 1.2, startDelay: 1.4 },
+    ],
+  },
+  {
+    waveNumber: 8,
+    title: 'North Siege Push',
+    subtitle: 'An Armored Siege Troll lumbers down the North bends.',
+    clearBonusGold: 108,
+    dropsRunestone: true,
+    hpMultiplier: 1.6,
+    defenseMultiplier: 1.15,
+    groups: [
+      { lane: LaneId.BranchNorth, enemy: EnemyArchetype.ArmoredSiegeTroll, count: 1, interval: 2.0, startDelay: 0.5 },
+      { lane: LaneId.BranchSouth, enemy: EnemyArchetype.IroncladOrc, count: 8, interval: 1.05, startDelay: 1.0 },
+      { lane: LaneId.BranchNorth, enemy: EnemyArchetype.WraithWardedCultist, count: 6, interval: 1.0, startDelay: 2.2 },
+    ],
+  },
+  {
+    waveNumber: 9,
+    title: 'Twin-Lane Onslaught',
+    subtitle: 'Relentless mixed pressure across both branches and the sky.',
+    clearBonusGold: 115,
+    dropsRunestone: false,
+    hpMultiplier: 1.75,
+    defenseMultiplier: 1.18,
+    groups: [
+      { lane: LaneId.BranchNorth, enemy: EnemyArchetype.BroodSpider, count: 7, interval: 0.85, startDelay: 0.3 },
+      { lane: LaneId.BranchSouth, enemy: EnemyArchetype.DarkShaman, count: 8, interval: 0.85, startDelay: 0.7 },
+      { lane: LaneId.BranchAerial, enemy: EnemyArchetype.FellWyvern, count: 8, interval: 0.85, startDelay: 1.5 },
+    ],
+  },
+  {
+    waveNumber: 10,
+    title: 'Dual Siege Trolls',
+    subtitle: 'One Siege Troll on each branch—stop them at the rejoin!',
+    clearBonusGold: 125,
+    dropsRunestone: false,
+    hpMultiplier: 1.95,
+    defenseMultiplier: 1.22,
+    groups: [
+      { lane: LaneId.BranchNorth, enemy: EnemyArchetype.ArmoredSiegeTroll, count: 1, interval: 2.0, startDelay: 0.5 },
+      { lane: LaneId.BranchSouth, enemy: EnemyArchetype.ArmoredSiegeTroll, count: 1, interval: 2.0, startDelay: 1.2 },
+      { lane: LaneId.BranchNorth, enemy: EnemyArchetype.IroncladOrc, count: 8, interval: 1.0, startDelay: 2.5 },
+    ],
+  },
+  {
+    waveNumber: 11,
+    title: 'Converging Storm',
+    subtitle: 'Every enemy type floods both arms before the final boss.',
+    clearBonusGold: 135,
+    dropsRunestone: false,
+    hpMultiplier: 2.15,
+    defenseMultiplier: 1.25,
+    groups: [
+      { lane: LaneId.BranchNorth, enemy: EnemyArchetype.WraithWardedCultist, count: 10, interval: 0.85, startDelay: 0.4 },
+      { lane: LaneId.BranchSouth, enemy: EnemyArchetype.IroncladOrc, count: 10, interval: 0.9, startDelay: 0.8 },
+      { lane: LaneId.BranchAerial, enemy: EnemyArchetype.FellWyvern, count: 10, interval: 0.8, startDelay: 1.2 },
+    ],
+  },
+  {
+    waveNumber: 12,
+    title: 'Twin-Branch Overlord',
+    subtitle: 'Three Siege Trolls and full escorts converge at the Citadel!',
+    clearBonusGold: 155,
+    dropsRunestone: true,
+    hpMultiplier: 2.5,
+    defenseMultiplier: 1.3,
+    groups: [
+      { lane: LaneId.BranchNorth, enemy: EnemyArchetype.ArmoredSiegeTroll, count: 2, interval: 3.0, startDelay: 0.5 },
+      { lane: LaneId.BranchSouth, enemy: EnemyArchetype.ArmoredSiegeTroll, count: 1, interval: 2.0, startDelay: 1.5 },
+      { lane: LaneId.BranchNorth, enemy: EnemyArchetype.DarkShaman, count: 9, interval: 0.8, startDelay: 2.5 },
+      { lane: LaneId.BranchSouth, enemy: EnemyArchetype.WraithWardedCultist, count: 9, interval: 0.8, startDelay: 3.0 },
+      { lane: LaneId.BranchAerial, enemy: EnemyArchetype.FellWyvern, count: 10, interval: 0.75, startDelay: 3.5 },
+    ],
+  },
+];
+
 export const LEVEL_CONFIGS: Record<LevelId, LevelConfig> = {
   [LevelId.IronhornPass]: {
     id: LevelId.IronhornPass,
@@ -1745,6 +2221,7 @@ export const LEVEL_CONFIGS: Record<LevelId, LevelConfig> = {
     padMap: CAUSEWAY_BUILD_PAD_MAP,
     waves: CAUSEWAY_WAVES,
     victoryMessage: 'Both Twin Siege Wardens have been cast into the Shattered Causeway chasm!',
+    nextLevelId: LevelId.SplitMergeChoke,
     speedZone: {
       label: 'Unstable Bridge',
       minX: -5.4,
@@ -1757,11 +2234,55 @@ export const LEVEL_CONFIGS: Record<LevelId, LevelConfig> = {
     fogHex: 0x080b13,
     fogDensity: 0.0125,
   },
+  [LevelId.SplitMergeChoke]: {
+    id: LevelId.SplitMergeChoke,
+    number: 3,
+    name: 'Split-to-Merge Choke',
+    shortLabel: 'Level 3: Split-to-Merge Choke',
+    subtitle: 'Two distant entry lanes converge into a shared killing corridor before the East Gate.',
+    mechanicTag: 'Split-Lane Pressure → Converged Combo Kill-Box',
+    lanes: SPLIT_MERGE_LANE_WAYPOINTS,
+    laneLabels: {
+      [LaneId.ChokeNorthEntry]: 'North Approach → Merge',
+      [LaneId.ChokeSouthEntry]: 'South Approach → Merge',
+      [LaneId.ChokeAerial]: 'Highland Aerial',
+    },
+    pads: SPLIT_MERGE_BUILD_PADS,
+    padMap: SPLIT_MERGE_BUILD_PAD_MAP,
+    waves: SPLIT_MERGE_WAVES,
+    victoryMessage: 'The Split-to-Merge Warlord has been shattered in the converged kill-box!',
+    bgHex: 0x0d151c,
+    fogHex: 0x0d151c,
+    fogDensity: 0.0105,
+  },
+  [LevelId.TwinBranchRejoin]: {
+    id: LevelId.TwinBranchRejoin,
+    number: 4,
+    name: 'Twin-Branch Rejoin',
+    shortLabel: 'Level 4: Twin-Branch Rejoin',
+    subtitle: 'Early split into two winding mid-map branches that rejoin at a late Citadel choke.',
+    mechanicTag: 'Early Split → Winding Branches → Late Rejoin Choke',
+    lanes: TWIN_BRANCH_LANE_WAYPOINTS,
+    laneLabels: {
+      [LaneId.BranchNorth]: 'North Branch',
+      [LaneId.BranchSouth]: 'South Branch',
+      [LaneId.BranchAerial]: 'Crosswind Aerial',
+    },
+    pads: TWIN_BRANCH_BUILD_PADS,
+    padMap: TWIN_BRANCH_BUILD_PAD_MAP,
+    waves: TWIN_BRANCH_WAVES,
+    victoryMessage: 'The Twin-Branch Overlord has been crushed at the Citadel rejoin!',
+    bgHex: 0x10131e,
+    fogHex: 0x10131e,
+    fogDensity: 0.0105,
+  },
 };
 
 export const LEVEL_ORDER: LevelId[] = [
   LevelId.IronhornPass,
   LevelId.ShatteredCauseway,
+  LevelId.SplitMergeChoke,
+  LevelId.TwinBranchRejoin,
 ];
 
 export function getLevelConfig(levelId: LevelId): LevelConfig {
@@ -1781,10 +2302,30 @@ export function getWaveConfig(
   const hpMult = Number((2.88 * Math.pow(1.13, extra)).toFixed(2));
   const isBossWave = waveNumber % 4 === 0;
   const isCauseway = levelId === LevelId.ShatteredCauseway;
+  const isSplitMerge = levelId === LevelId.SplitMergeChoke;
+  const isTwinBranch = levelId === LevelId.TwinBranchRejoin;
 
-  const mainLane = isCauseway ? LaneId.CausewayNWtoNE : LaneId.PrimaryGround;
-  const flankLane = isCauseway ? LaneId.CausewaySWtoSE : LaneId.NorthFlank;
-  const airLane = isCauseway ? LaneId.CausewayAerial : LaneId.AerialCorridor;
+  const mainLane = isTwinBranch
+    ? LaneId.BranchNorth
+    : isSplitMerge
+      ? LaneId.ChokeNorthEntry
+      : isCauseway
+        ? LaneId.CausewayNWtoNE
+        : LaneId.PrimaryGround;
+  const flankLane = isTwinBranch
+    ? LaneId.BranchSouth
+    : isSplitMerge
+      ? LaneId.ChokeSouthEntry
+      : isCauseway
+        ? LaneId.CausewaySWtoSE
+        : LaneId.NorthFlank;
+  const airLane = isTwinBranch
+    ? LaneId.BranchAerial
+    : isSplitMerge
+      ? LaneId.ChokeAerial
+      : isCauseway
+        ? LaneId.CausewayAerial
+        : LaneId.AerialCorridor;
 
   return {
     waveNumber,

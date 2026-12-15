@@ -30,6 +30,7 @@ import {
   getWaveConfig,
 } from '@/lib/game/configs';
 import { IronhornGameEngine } from '@/lib/game/engine';
+import { audioEngine } from '@/lib/game/audioEngine';
 import {
   GameHudSnapshot,
   GamePhase,
@@ -90,6 +91,8 @@ export function IronhornViewport() {
   const [hoveredTower, setHoveredTower] = useState<HoveredTowerTooltip | null>(null);
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [showTelemetry, setShowTelemetry] = useState(false);
+  const [showVisuals, setShowVisuals] = useState(false);
+  const [showRangeRings, setShowRangeRings] = useState(true);
   const [showUnityModal, setShowUnityModal] = useState(false);
 
   useEffect(() => {
@@ -274,6 +277,17 @@ export function IronhornViewport() {
             {hud.soundMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
           </button>
           <button
+            onClick={() => setShowVisuals((v) => !v)}
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              showVisuals
+                ? 'bg-amber-500/20 text-amber-200 border-amber-400/50'
+                : 'bg-[#151c27] text-stone-200 border-white/12 hover:bg-[#1c2534]'
+            }`}
+            title="Visuals: Quality Preset & Realm Skin"
+          >
+            <span>Visuals</span>
+          </button>
+          <button
             onClick={() => setShowTelemetry((v) => !v)}
             className={`flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               showTelemetry
@@ -357,6 +371,85 @@ export function IronhornViewport() {
       {/* Toggleable F1 Balance Telemetry Overlay */}
       {showTelemetry && (
         <TelemetryOverlay hud={hud} onClose={() => setShowTelemetry(false)} />
+      )}
+
+      {/* Compact Visuals Popover */}
+      {showVisuals && (
+        <div className="fixed top-16 right-4 z-30 w-64 bg-[#12161d]/96 border border-amber-500/35 rounded-lg shadow-2xl p-3 text-xs text-stone-200 space-y-3">
+          <div className="font-semibold text-amber-200 border-b border-amber-500/20 pb-1.5">
+            Realm Visuals
+          </div>
+          <div className="space-y-1">
+            <div className="text-[11px] text-stone-400">Quality Preset</div>
+            <div className="grid grid-cols-3 gap-1">
+              {(['Ultra', 'High', 'Laptop-Safe'] as const).map((p) => (
+                <button
+                  key={p}
+                  onClick={() => engineRef.current?.setQualityPreset(p)}
+                  className={`px-1.5 py-1 rounded border text-[11px] cursor-pointer ${
+                    hud.perf?.preset === p
+                      ? 'bg-amber-500/25 border-amber-400 text-amber-100'
+                      : 'bg-[#19202b] border-white/10 text-stone-300 hover:bg-[#222b3a]'
+                  }`}
+                >
+                  {p}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="space-y-1">
+            <div className="text-[11px] text-stone-400">Realm Skin</div>
+            <div className="grid grid-cols-2 gap-1">
+              {(
+                [
+                  ['ironhorn-watch', 'Ironhorn Watch'],
+                  ['lothlorien-vale', 'Lothlórien Vale'],
+                  ['khazad-hold', 'Khazad Hold'],
+                  ['ashlands-front', 'Ashlands Front'],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  onClick={() => engineRef.current?.setTolkienSkin(id)}
+                  className={`px-2 py-1 rounded border text-[11px] text-left cursor-pointer ${
+                    hud.perf?.skin === id
+                      ? 'bg-amber-500/25 border-amber-400 text-amber-100'
+                      : 'bg-[#19202b] border-white/10 text-stone-300 hover:bg-[#222b3a]'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <label className="flex items-center justify-between pt-1 border-t border-white/10 cursor-pointer">
+            <span className="text-stone-300">Show Range Rings</span>
+            <input
+              type="checkbox"
+              checked={showRangeRings}
+              onChange={(e) => {
+                setShowRangeRings(e.target.checked);
+                engineRef.current?.setShowRangeRings(e.target.checked);
+              }}
+            />
+          </label>
+          <div className="space-y-1 pt-1 border-t border-white/10">
+            <div className="flex justify-between text-[11px] text-stone-400">
+              <span>Master Volume</span>
+              <span className="font-mono tabular-nums text-amber-200">
+                {Math.round(audioEngine.getMasterVolume() * 100)}%
+              </span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              defaultValue={Math.round(audioEngine.getMasterVolume() * 100)}
+              onChange={(e) => audioEngine.setMasterVolume(Number(e.target.value) / 100)}
+              className="w-full accent-amber-500 cursor-pointer"
+            />
+          </div>
+        </div>
       )}
 
       {/* Collapsible Flattened Bottom Tactical Dock */}

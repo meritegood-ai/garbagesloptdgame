@@ -1,6 +1,8 @@
 export enum LevelId {
   IronhornPass = 'ironhorn-pass',
   ShatteredCauseway = 'shattered-causeway',
+  SplitMergeChoke = 'split-merge-choke',
+  TwinBranchRejoin = 'twin-branch-rejoin',
 }
 
 export enum TowerArchetype {
@@ -47,6 +49,12 @@ export enum LaneId {
   CausewaySWtoSE = 'CausewaySWtoSE',
   CausewaySWtoNE = 'CausewaySWtoNE',
   CausewayAerial = 'CausewayAerial',
+  ChokeNorthEntry = 'ChokeNorthEntry',
+  ChokeSouthEntry = 'ChokeSouthEntry',
+  ChokeAerial = 'ChokeAerial',
+  BranchNorth = 'BranchNorth',
+  BranchSouth = 'BranchSouth',
+  BranchAerial = 'BranchAerial',
 }
 
 export enum PadCategory {
@@ -373,6 +381,17 @@ export interface GameHudSnapshot {
   towers: Record<string, TowerInstanceState>;
   ownedRunestones: RunestoneId[];
   pendingDraft: RunestoneId[] | null;
+  perf?: {
+    fps: number;
+    frameTimeMs: number;
+    calls: number;
+    triangles: number;
+    geometries: number;
+    textures: number;
+    dpr: number;
+    preset: string;
+    skin: string;
+  };
   telemetryRows: TelemetryTowerRow[];
   soundMuted: boolean;
   bannerMessage: string | null;
