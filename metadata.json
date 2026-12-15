@@ -1,0 +1,8 @@
+{
+  "name": "Ironhorn Pass — 3D High-Fantasy Tower Defense",
+  "description": "Playable 3D High-Fantasy Tower Defense vertical slice with tower synergies, combo reactions, socketable runestones, telemetry overlay, and full Unity C# URP script package.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
