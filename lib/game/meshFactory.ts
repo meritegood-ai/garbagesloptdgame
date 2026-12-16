@@ -5,9 +5,10 @@ import { getTolkienPbrMaterials } from './pbrMaterialFactory';
 import { buildLevel1TerrainAndRoads, sampleLevel1TerrainHeight } from './level1TerrainBuilder';
 import { buildLevel1Landmarks } from './level1LandmarkBuilder';
 import { buildLevel1FoliageAndCrags } from './level1FoliageBuilder';
+import { buildLevel2ShatteredCauseway } from './level2TerrainBuilder';
+import { buildArticulatedTolkienTower } from './towerMeshBuilder';
 import {
   ENEMY_CONFIGS,
-  TOWER_CONFIGS,
   getLevelConfig,
 } from './configs';
 import {
@@ -266,8 +267,18 @@ function buildPadsForLevel(
     [PadCategory.Standard]: { base: 0x3b4048, rim: 0x94a3b8 },
   };
 
-  // Shared geometries for per-pad interactive ring and invisible raycast collider
-  const ringGeo = new THREE.TorusGeometry(1.12, 0.065, 6, 20);
+  // Shared geometries for instanced pad rings and invisible raycast colliders
+  const ringGeo = new THREE.TorusGeometry(0.98, 0.055, 6, 20);
+  const ringMat = new THREE.MeshBasicMaterial({
+    color: 0xffffff,
+    toneMapped: false,
+  });
+  const ringInstanced = new THREE.InstancedMesh(ringGeo, ringMat, Math.max(1, pads.length));
+  ringInstanced.count = pads.length;
+  ringInstanced.castShadow = false;
+  ringInstanced.receiveShadow = false;
+  ringInstanced.frustumCulled = false;
+
   const hitGeo = new THREE.CylinderGeometry(1.45, 1.45, 1.2, 8);
   const hitMat = new THREE.MeshBasicMaterial({ visible: false });
 
@@ -282,6 +293,20 @@ function buildPadsForLevel(
   const stoneParts: THREE.BufferGeometry[] = [];
   const chasmTrimParts: THREE.BufferGeometry[] = [];
   const tmpColor = new THREE.Color();
+  const whiteColor = new THREE.Color(0xffffff);
+  const ringDummy = new THREE.Object3D();
+  const padIndexById = new Map<string, number>();
+
+  const setRingColor = (padId: string, hex: number) => {
+    const idx = padIndexById.get(padId);
+    if (idx === undefined) return;
+    tmpColor.setHex(hex);
+    ringInstanced.setColorAt(idx, tmpColor);
+    if (ringInstanced.instanceColor) {
+      ringInstanced.instanceColor.needsUpdate = true;
+    }
+  };
+  ringInstanced.userData.setRingColor = setRingColor;
 
   const appendColoredStone = (
     rawGeo: THREE.BufferGeometry,
@@ -311,7 +336,7 @@ function buildPadsForLevel(
 
   let hasTallShadowCaster = isSuspendedChasm;
 
-  pads.forEach((pad: BuildPadConfig) => {
+  pads.forEach((pad: BuildPadConfig, padIndex: number) => {
     const { x, y, z } = pad.position;
     const group = new THREE.Group();
     group.position.set(x, y, z);
@@ -351,21 +376,49 @@ function buildPadsForLevel(
     }
 
     const palette = padColors[pad.category];
-    appendColoredStone(new THREE.CylinderGeometry(1.22, 1.38, 0.24, 8), palette.base, x, y + 0.12, z);
-    appendColoredStone(new THREE.CylinderGeometry(0.92, 0.98, 0.06, 8), 0x262b33, x, y + 0.25, z);
+    appendColoredStone(new THREE.CylinderGeometry(1.06, 1.18, 0.24, 8), palette.base, x, y + 0.12, z);
+    appendColoredStone(new THREE.CylinderGeometry(0.86, 0.92, 0.06, 8), 0x262b33, x, y + 0.25, z);
 
-    // Glowing status rim ring (kept per-pad for independent hover/selection emissiveIntensity)
-    const ringMat = new THREE.MeshStandardMaterial({
-      color: palette.rim,
-      emissive: palette.rim,
-      emissiveIntensity: pad.category === PadCategory.PrimeJunction ? 0.65 : 0.32,
-      roughness: 0.35,
-      metalness: 0.4,
-    });
-    const ring = new THREE.Mesh(ringGeo, ringMat);
-    ring.rotation.x = Math.PI / 2;
-    ring.position.y = 0.26;
-    group.add(ring);
+    // Populate instanced status rim ring matrix & initial color
+    padIndexById.set(pad.id, padIndex);
+    ringDummy.position.set(x, y + 0.26, z);
+    ringDummy.rotation.set(Math.PI / 2, 0, 0);
+    ringDummy.scale.set(1, 1, 1);
+    ringDummy.updateMatrix();
+    ringInstanced.setMatrixAt(padIndex, ringDummy.matrix);
+
+    const baseScale = pad.category === PadCategory.PrimeJunction ? 0.88 : 0.68;
+    tmpColor.setHex(palette.rim).multiplyScalar(baseScale);
+    ringInstanced.setColorAt(padIndex, tmpColor);
+
+    // Lightweight ring handle bridging padVisuals[padId].ring.material.emissiveIntensity to instanceColor
+    let currentIntensity = pad.category === PadCategory.PrimeJunction ? 0.65 : 0.32;
+    const ringHandleMat = {
+      get emissiveIntensity(): number {
+        return currentIntensity;
+      },
+      set emissiveIntensity(val: number) {
+        if (val === currentIntensity) return;
+        currentIntensity = val;
+        if (val >= 1.5) {
+          tmpColor.setHex(palette.rim).lerp(whiteColor, 0.62);
+        } else if (val >= 1.0) {
+          tmpColor.setHex(palette.rim).lerp(whiteColor, 0.32);
+        } else {
+          tmpColor.setHex(palette.rim).multiplyScalar(baseScale);
+        }
+        ringInstanced.setColorAt(padIndex, tmpColor);
+        if (ringInstanced.instanceColor) {
+          ringInstanced.instanceColor.needsUpdate = true;
+        }
+      },
+    } as unknown as THREE.MeshStandardMaterial;
+    const ring = {
+      material: ringHandleMat,
+      position: new THREE.Vector3(x, y + 0.26, z),
+      rotation: new THREE.Euler(Math.PI / 2, 0, 0),
+      visible: true,
+    } as unknown as THREE.Mesh;
 
     // Invisible simplified raycast hit collider on layer 1
     const hitMesh = new THREE.Mesh(hitGeo, hitMat);
@@ -378,6 +431,17 @@ function buildPadsForLevel(
     arenaRoot.add(group);
     padVisuals.set(pad.id, { group, ring, baseMat: sharedStoneMat });
   });
+
+  if (pads.length > 0) {
+    ringInstanced.instanceMatrix.needsUpdate = true;
+    if (ringInstanced.instanceColor) {
+      ringInstanced.instanceColor.needsUpdate = true;
+    }
+    arenaRoot.add(ringInstanced);
+  } else {
+    ringGeo.dispose();
+    ringMat.dispose();
+  }
 
   if (stoneParts.length > 0) {
     const mergedStone = mergeGeometries(stoneParts, false);
@@ -560,281 +624,15 @@ export function buildShatteredCausewayArena(
 ): ArenaBuildResult {
   const levelCfg = getLevelConfig(LevelId.ShatteredCauseway);
   const arenaRoot = new THREE.Group();
+  const pbr = getTolkienPbrMaterials(PBR_TEX_SIZE, maxAnisotropy);
 
-  const abyssTex = createAbyssTexture(maxAnisotropy);
-  const causewayTex = createStoneTexture('#485060', '#1f2530', maxAnisotropy);
-  causewayTex.repeat.set(10, 1);
+  buildLevel2ShatteredCauseway(arenaRoot, levelCfg, pbr);
 
-  // 1. Deep Dark Chasm Floor (y = -13.5) with glowing abyssal rift veins
-  const chasmFloor = new THREE.Mesh(
-    new THREE.PlaneGeometry(150, 150),
-    new THREE.MeshStandardMaterial({
-      map: abyssTex,
-      roughness: 0.95,
-      metalness: 0.05,
-      emissive: 0x0b162a,
-      emissiveIntensity: 0.65,
-    }),
-  );
-  chasmFloor.rotation.x = -Math.PI / 2;
-  chasmFloor.position.y = -13.5;
-  arenaRoot.add(chasmFloor);
-
-  // Glowing abyss rift bands running through the deep gorge beneath the bridge
-  const riftMat = new THREE.MeshBasicMaterial({
-    color: 0x38bdf8,
-    transparent: true,
-    opacity: 0.28,
-    depthWrite: false,
-  });
-  [-4.2, 0, 4.2].forEach((xOff, i) => {
-    const rift = new THREE.Mesh(new THREE.PlaneGeometry(1.1 + i * 0.2, 64), riftMat);
-    rift.rotation.x = -Math.PI / 2;
-    rift.rotation.z = (i - 1) * 0.14;
-    rift.position.set(xOff * 2.2, -13.1, 0);
-    arenaRoot.add(rift);
-  });
-
-  // 2. Suspended Carved Stone Causeway Spans + Glowing Abyss Edges + Supporting Piers
-  const deckMat = new THREE.MeshStandardMaterial({
-    map: causewayTex,
-    color: 0x828ca0,
-    roughness: 0.78,
-    metalness: 0.12,
-  });
-  const underDeckMat = new THREE.MeshStandardMaterial({
-    color: 0x242a36,
-    roughness: 0.88,
-    metalness: 0.14,
-  });
-  const abyssEdgeMat = new THREE.MeshStandardMaterial({
-    color: 0x7dd3fc,
-    emissive: 0x0284c7,
-    emissiveIntensity: 1.25,
-    roughness: 0.25,
-  });
-
-  const buildSuspendedSpan = (ptsData: Array<[number, number]>, width: number) => {
-    const pts = ptsData.map(([x, z]) => new THREE.Vector3(x, 0, z));
-    for (let i = 0; i < pts.length - 1; i++) {
-      const a = pts[i];
-      const b = pts[i + 1];
-      const dir = new THREE.Vector3().subVectors(b, a);
-      const len = dir.length();
-      const mid = new THREE.Vector3().addVectors(a, b).multiplyScalar(0.5);
-      const angle = Math.atan2(dir.x, dir.z);
-
-      // Thick stone bridge deck
-      const deck = new THREE.Mesh(
-        new THREE.BoxGeometry(width, 0.55, len + width * 0.42),
-        deckMat,
-      );
-      deck.position.set(mid.x, -0.22, mid.z);
-      deck.rotation.y = angle;
-      deck.receiveShadow = true;
-      deck.castShadow = true;
-      arenaRoot.add(deck);
-
-      // Stepped under-arch stone beam
-      const under = new THREE.Mesh(
-        new THREE.BoxGeometry(width * 0.78, 0.85, len + width * 0.2),
-        underDeckMat,
-      );
-      under.position.set(mid.x, -0.82, mid.z);
-      under.rotation.y = angle;
-      arenaRoot.add(under);
-
-      // Glowing abyssal edge trim rails on both sides of the causeway
-      const edgeOff = width * 0.5 + 0.12;
-      const perpX = Math.cos(angle) * edgeOff;
-      const perpZ = -Math.sin(angle) * edgeOff;
-      [-1, 1].forEach((side) => {
-        const parapet = new THREE.Mesh(
-          new THREE.BoxGeometry(0.24, 0.34, len),
-          underDeckMat,
-        );
-        parapet.position.set(mid.x + perpX * side, 0.04, mid.z + perpZ * side);
-        parapet.rotation.y = angle;
-        parapet.castShadow = true;
-        arenaRoot.add(parapet);
-
-        const glowEdge = new THREE.Mesh(
-          new THREE.BoxGeometry(0.08, 0.1, len),
-          abyssEdgeMat,
-        );
-        glowEdge.position.set(
-          mid.x + (perpX + Math.cos(angle) * 0.14) * side,
-          -0.08,
-          mid.z + (perpZ - Math.sin(angle) * 0.14) * side,
-        );
-        glowEdge.rotation.y = angle;
-        arenaRoot.add(glowEdge);
-      });
-
-      // Joint cap + deep bridge pier descending into the chasm
-      const cap = new THREE.Mesh(
-        new THREE.CylinderGeometry(width * 0.58, width * 0.62, 0.56, 8),
-        deckMat,
-      );
-      cap.position.set(a.x, -0.22, a.z);
-      cap.receiveShadow = true;
-      arenaRoot.add(cap);
-
-      const pier = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.75, 1.15, 13.5, 6),
-        underDeckMat,
-      );
-      pier.position.set(a.x, -7.2, a.z);
-      arenaRoot.add(pier);
-    }
-  };
-
-  // NW Outer Causeway -> Central Bridge
-  buildSuspendedSpan(
-    [
-      [-18.8, -8.5],
-      [-12.0, -8.5],
-      [-8.0, -5.8],
-      [-4.6, -0.8],
-    ],
-    2.45,
-  );
-  // SW Outer Causeway -> Central Bridge
-  buildSuspendedSpan(
-    [
-      [-18.8, 8.5],
-      [-12.0, 8.5],
-      [-8.0, 5.8],
-      [-4.6, 0.8],
-    ],
-    2.45,
-  );
-  // Central Bridge -> NE Citadel Gate
-  buildSuspendedSpan(
-    [
-      [4.6, -0.8],
-      [8.8, -5.2],
-      [12.8, -6.5],
-      [17.4, -6.5],
-    ],
-    2.45,
-  );
-  // Central Bridge -> SE Citadel Gate
-  buildSuspendedSpan(
-    [
-      [4.6, 0.8],
-      [8.8, 5.2],
-      [12.8, 6.5],
-      [17.4, 6.5],
-    ],
-    2.45,
-  );
-
-  // 3. Shared Central Bridge Island ("Unstable Bridge Choke" — +15% Enemy Speed Zone)
-  const bridgeIsland = new THREE.Group();
-  const bridgeMain = new THREE.Mesh(
-    new THREE.BoxGeometry(11.2, 0.72, 7.6),
-    new THREE.MeshStandardMaterial({
-      map: causewayTex,
-      color: 0x6f7a90,
-      roughness: 0.74,
-      metalness: 0.16,
-    }),
-  );
-  bridgeMain.position.set(0, -0.28, 0);
-  bridgeMain.receiveShadow = true;
-  bridgeMain.castShadow = true;
-  bridgeIsland.add(bridgeMain);
-
-  // Massive twin central chasm columns anchoring the Central Bridge Island
-  [-3.2, 3.2].forEach((xOff) => {
-    const col = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 2.3, 13.8, 8), underDeckMat);
-    col.position.set(xOff, -7.2, 0);
-    bridgeIsland.add(col);
-  });
-
-  // Glowing amber-orange "Unstable Bridge" runic seams & warning edge strips (signals +15% speed)
-  const unstableGlowMat = new THREE.MeshStandardMaterial({
-    color: 0xfbbf24,
-    emissive: 0xea580c,
-    emissiveIntensity: 1.35,
-    roughness: 0.25,
-  });
-  [-3.82, 3.82].forEach((zEdge) => {
-    const strip = new THREE.Mesh(new THREE.BoxGeometry(11.3, 0.14, 0.18), unstableGlowMat);
-    strip.position.set(0, 0.06, zEdge);
-    bridgeIsland.add(strip);
-  });
-  // Glowing cracked-stone chevron seams across the central speedway
-  [-3.0, 0, 3.0].forEach((xSeam) => {
-    const seam = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.04, 2.8), unstableGlowMat);
-    seam.position.set(xSeam, 0.09, 0);
-    bridgeIsland.add(seam);
-  });
-  arenaRoot.add(bridgeIsland);
-
-  // 4. Western Cliff Abutments (for Spawn Gate A NW & Spawn Gate B SW) + Eastern Citadel Bastions
-  const cliffMat = new THREE.MeshStandardMaterial({
-    color: 0x262d3a,
-    roughness: 0.9,
-    metalness: 0.08,
-  });
-  [
-    [-20.5, -8.5, 6.2, 5.5],
-    [-20.5, 8.5, 6.2, 5.5],
-    [19.8, -6.5, 6.8, 6.8],
-    [19.8, 6.5, 6.8, 6.8],
-  ].forEach(([x, z, w, d]) => {
-    const abutment = new THREE.Mesh(new THREE.BoxGeometry(w, 14.2, d), cliffMat);
-    abutment.position.set(x, -7.1, z);
-    abutment.receiveShadow = true;
-    arenaRoot.add(abutment);
-  });
-
-  // Eastern fortress curtain wall connecting the two Citadel gates across the East rim
-  const curtain = new THREE.Mesh(
-    new THREE.BoxGeometry(2.2, 4.2, 7.6),
-    new THREE.MeshStandardMaterial({ color: 0x3f4756, roughness: 0.84, metalness: 0.1 }),
-  );
-  curtain.position.set(20.0, 1.9, 0);
-  curtain.castShadow = true;
-  curtain.receiveShadow = true;
-  arenaRoot.add(curtain);
-
-  // 5. Dual West Spawn Gates & Dual East Citadel Gates
-  buildEnemyGate(arenaRoot, new THREE.Vector3(-18.9, 0, -8.5), Math.PI / 2, 0xef4444);
-  buildEnemyGate(arenaRoot, new THREE.Vector3(-18.9, 0, 8.5), Math.PI / 2, 0xa855f7);
-
-  const braziersNE = buildCitadelGate(arenaRoot, new THREE.Vector3(18.5, 0, -6.5), 0.84, false);
-  const braziersSE = buildCitadelGate(arenaRoot, new THREE.Vector3(18.5, 0, 6.5), 0.84, false);
-  const citadelBraziers = [...braziersNE, ...braziersSE];
-
-  // 6. Diagonal Aerial Corridor sky-ribbon (NW -> SE across open chasm)
-  const airRaw = levelCfg.lanes[LaneId.CausewayAerial]!;
-  const airPts = airRaw.map((p) => new THREE.Vector3(p.x, p.y - 0.15, p.z));
-  const airCurve = new THREE.CatmullRomCurve3(airPts);
-  const airRibbon = new THREE.Mesh(
-    new THREE.TubeGeometry(airCurve, 40, 0.08, 6, false),
-    new THREE.MeshStandardMaterial({
-      color: 0xf87171,
-      emissive: 0xb91c1c,
-      emissiveIntensity: 0.7,
-      transparent: true,
-      opacity: 0.48,
-      roughness: 0.3,
-    }),
-  );
-  arenaRoot.add(airRibbon);
-
-  // 7. Animated Pre-Wave Flow Arrows & 14 Grounded Scarcity Build Pads
   const flowArrowGroups = buildFlowArrowsForLevel(arenaRoot, levelCfg);
   const { padHitMeshes, padVisuals } = buildPadsForLevel(arenaRoot, levelCfg.pads, true);
 
-  // 8. Dramatic Chasm Spire Perimeter (InstancedMesh obsidian crags rising from abyssal fog)
-  buildChasmPerimeter(arenaRoot);
-
   scene.add(arenaRoot);
-  return { arenaRoot, padHitMeshes, padVisuals, flowArrowGroups, citadelBraziers };
+  return { arenaRoot, padHitMeshes, padVisuals, flowArrowGroups, citadelBraziers: [] };
 }
 
 function buildCitadelGate(
@@ -1158,276 +956,30 @@ function buildNaturalPerimeter(parent: THREE.Object3D): void {
   parent.add(foliage);
 }
 
-// Composite 3–12 part Procedural 3D Tower Builder (with Tier 1 / 2 / 3A / 3B silhouettes!)
+// Composite Procedural 3D Tower Builder delegating to Articulated Tolkien Tower Architect
 export function createTowerMesh(
   archetype: TowerArchetype,
   tier: 1 | 2 | 3,
   branch: TowerBranch,
+  maxAnisotropy = 8,
 ): { root: THREE.Group; turret: THREE.Group; muzzleOffset: THREE.Vector3; hitMesh: THREE.Mesh } {
-  const cfg = TOWER_CONFIGS[archetype];
-  const root = new THREE.Group();
-  const turret = new THREE.Group();
-
-  const stoneMat = new THREE.MeshStandardMaterial({
-    color: 0x626a78,
-    roughness: 0.82,
-    metalness: 0.12,
-  });
-  const darkMetal = new THREE.MeshStandardMaterial({
-    color: 0x303642,
-    roughness: 0.35,
-    metalness: 0.82,
-  });
-  const primaryMat = new THREE.MeshStandardMaterial({
-    color: cfg.colorHex,
-    roughness: 0.42,
-    metalness: 0.35,
-  });
-  const accentMat = new THREE.MeshStandardMaterial({
-    color: cfg.accentHex,
-    emissive: cfg.colorHex,
-    emissiveIntensity: tier === 3 ? 0.9 : tier === 2 ? 0.45 : 0.2,
-    roughness: 0.25,
-    metalness: 0.55,
-  });
-  const woodMat = new THREE.MeshStandardMaterial({
-    color: 0x6b4423,
-    roughness: 0.84,
-    metalness: 0.05,
-  });
-
-  // Base pedestal (grounded flush at y = 0.25 atop pad)
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 1.0, 0.55, 8), stoneMat);
-  base.position.y = 0.52;
-  base.castShadow = true;
-  base.receiveShadow = true;
-  root.add(base);
-
-  // Tier 2+ reinforced gold/iron band collar
-  if (tier >= 2) {
-    const collar = new THREE.Mesh(
-      new THREE.TorusGeometry(0.88, 0.08, 8, 16),
-      new THREE.MeshStandardMaterial({
-        color: tier === 3 ? 0xfbbf24 : 0x94a3b8,
-        roughness: 0.25,
-        metalness: 0.88,
-      }),
-    );
-    collar.rotation.x = Math.PI / 2;
-    collar.position.y = 0.78;
-    root.add(collar);
-  }
-
-  let muzzleOffset = new THREE.Vector3(0, 2.4, 0);
-
-  if (archetype === TowerArchetype.ElvenWatchtower) {
-    // Slender fluted white-stone & emerald spire
-    const shaft = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.48, 0.68, 1.75 + tier * 0.22, 8),
-      new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.65, metalness: 0.12 }),
-    );
-    shaft.position.y = 1.55;
-    shaft.castShadow = true;
-    root.add(shaft);
-
-    const balcony = new THREE.Mesh(new THREE.CylinderGeometry(0.82, 0.56, 0.35, 8), primaryMat);
-    balcony.position.y = 2.45;
-    balcony.castShadow = true;
-    root.add(balcony);
-
-    // Turret: archer pavilion & twin longbow crest
-    turret.position.y = 2.68;
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(0.88, 0.95, 6), primaryMat);
-    roof.position.y = 0.78;
-    roof.castShadow = true;
-    turret.add(roof);
-
-    const bowArm = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.12, 0.14), woodMat);
-    bowArm.position.set(0, 0.18, 0.55);
-    turret.add(bowArm);
-
-    const arrowTip = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.55, 4), accentMat);
-    arrowTip.rotation.x = Math.PI / 2;
-    arrowTip.position.set(0, 0.18, 0.75);
-    turret.add(arrowTip);
-
-    if (tier === 3) {
-      const crestColor = branch === TowerBranch.PathA ? 0xf87171 : 0x34d399;
-      const halo = new THREE.Mesh(
-        new THREE.TorusGeometry(0.55, 0.06, 8, 16),
-        new THREE.MeshStandardMaterial({
-          color: crestColor,
-          emissive: crestColor,
-          emissiveIntensity: 1.0,
-        }),
-      );
-      halo.position.set(0, 1.38, 0);
-      turret.add(halo);
-    }
-    muzzleOffset = new THREE.Vector3(0, 2.86, 0);
-  } else if (archetype === TowerArchetype.FrostRuneCairn) {
-    // Stacked glacial standing stones + levitating frost crystal
-    const obelisk = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.65, 1.5, 6), stoneMat);
-    obelisk.position.y = 1.35;
-    obelisk.castShadow = true;
-    root.add(obelisk);
-
-    // 3 angled rune stones around base
-    for (let i = 0; i < 3; i++) {
-      const ang = (i * Math.PI * 2) / 3;
-      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.05, 0.42), darkMetal);
-      fin.position.set(Math.cos(ang) * 0.65, 1.15, Math.sin(ang) * 0.65);
-      fin.rotation.y = -ang;
-      fin.rotation.z = 0.2;
-      fin.castShadow = true;
-      root.add(fin);
-    }
-
-    turret.position.y = 2.45;
-    const crystal = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.46 + tier * 0.07),
-      accentMat,
-    );
-    crystal.scale.set(0.85, 1.45, 0.85);
-    crystal.castShadow = true;
-    turret.add(crystal);
-
-    if (tier === 3) {
-      const orbitColor = branch === TowerBranch.PathA ? 0x38bdf8 : 0xe0f2fe;
-      const ring = new THREE.Mesh(
-        new THREE.TorusGeometry(0.74, 0.06, 8, 20),
-        new THREE.MeshStandardMaterial({
-          color: orbitColor,
-          emissive: orbitColor,
-          emissiveIntensity: 1.1,
-        }),
-      );
-      ring.rotation.x = Math.PI / 3;
-      turret.add(ring);
-    }
-    muzzleOffset = new THREE.Vector3(0, 2.45, 0);
-  } else if (archetype === TowerArchetype.DwarvenTrebuchet) {
-    // Squat fortress foundation + timber A-frame + throwing arm + counterweight
-    const fort = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.85, 1.45), stoneMat);
-    fort.position.y = 1.1;
-    fort.castShadow = true;
-    root.add(fort);
-
-    turret.position.y = 1.55;
-    [-0.48, 0.48].forEach((xOff) => {
-      const frame = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.35, 0.85), woodMat);
-      frame.position.set(xOff, 0.65, 0);
-      frame.castShadow = true;
-      turret.add(frame);
-    });
-
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.18, 2.0), woodMat);
-    arm.position.set(0, 1.15, -0.1);
-    arm.rotation.x = -0.45;
-    arm.castShadow = true;
-    turret.add(arm);
-
-    const weight = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.55, 0.55), darkMetal);
-    weight.position.set(0, 0.6, 0.68);
-    weight.castShadow = true;
-    turret.add(weight);
-
-    const payloadColor =
-      tier === 3 && branch === TowerBranch.PathA ? 0xf97316 : 0xf59e0b;
-    const boulder = new THREE.Mesh(
-      new THREE.DodecahedronGeometry(0.32),
-      new THREE.MeshStandardMaterial({
-        color: payloadColor,
-        emissive: tier === 3 && branch === TowerBranch.PathA ? 0xea580c : 0x000000,
-        emissiveIntensity: 0.9,
-        roughness: 0.75,
-      }),
-    );
-    boulder.position.set(0, 1.62, -0.95);
-    turret.add(boulder);
-
-    muzzleOffset = new THREE.Vector3(0, 3.1, 0);
-  } else if (archetype === TowerArchetype.IronwoodBallista) {
-    // Reinforced stone bastion + wide ironwood torsion bow arms + massive bolt rail
-    const bastion = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.82, 1.1, 6), stoneMat);
-    bastion.position.y = 1.25;
-    bastion.castShadow = true;
-    root.add(bastion);
-
-    turret.position.y = 1.9;
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.24, 1.9), woodMat);
-    rail.position.set(0, 0.15, 0.15);
-    rail.castShadow = true;
-    turret.add(rail);
-
-    // Swept torsion bow prod
-    [-1, 1].forEach((side) => {
-      const prod = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.14, 0.2), darkMetal);
-      prod.position.set(side * 0.56, 0.2, 0.65);
-      prod.rotation.y = side * 0.35;
-      prod.castShadow = true;
-      turret.add(prod);
-    });
-
-    const boltMat = new THREE.MeshStandardMaterial({
-      color: tier === 3 ? 0xfef08a : 0xef4444,
-      emissive: 0x991b1b,
-      emissiveIntensity: tier === 3 ? 0.95 : 0.45,
-      metalness: 0.8,
-      roughness: 0.2,
-    });
-    const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 1.75, 6), boltMat);
-    bolt.rotation.x = Math.PI / 2;
-    bolt.position.set(0, 0.34, 0.35);
-    turret.add(bolt);
-
-    muzzleOffset = new THREE.Vector3(0, 2.25, 0);
-  } else {
-    // Wizard's Beacon: sculpted arcane spire with suspended storm orb & orbiting runic rings
-    const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.62, 1.9, 6), darkMetal);
-    pillar.position.y = 1.6;
-    pillar.castShadow = true;
-    root.add(pillar);
-
-    for (let i = 0; i < 4; i++) {
-      const a = (i * Math.PI) / 2;
-      const prong = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.95, 0.16), primaryMat);
-      prong.position.set(Math.cos(a) * 0.42, 2.65, Math.sin(a) * 0.42);
-      prong.rotation.z = Math.cos(a) * -0.22;
-      prong.rotation.x = Math.sin(a) * 0.22;
-      root.add(prong);
-    }
-
-    turret.position.y = 3.05;
-    const orb = new THREE.Mesh(new THREE.IcosahedronGeometry(0.38 + tier * 0.05, 1), accentMat);
-    turret.add(orb);
-
-    const ring = new THREE.Mesh(
-      new THREE.TorusGeometry(0.64, 0.05, 8, 24),
-      new THREE.MeshStandardMaterial({
-        color: tier === 3 && branch === TowerBranch.PathB ? 0xfbbf24 : 0xa78bfa,
-        emissive: tier === 3 && branch === TowerBranch.PathB ? 0xf59e0b : 0x7c3aed,
-        emissiveIntensity: 1.0,
-      }),
-    );
-    ring.rotation.x = Math.PI / 2.6;
-    turret.add(ring);
-
-    muzzleOffset = new THREE.Vector3(0, 3.05, 0);
-  }
-
-  root.add(turret);
+  const rig = buildArticulatedTolkienTower(archetype, tier, branch, maxAnisotropy);
 
   // Invisible full-height raycast collider on layer 3 so hovering/clicking any part of the 3D tower registers cleanly
   const hitMesh = new THREE.Mesh(
-    new THREE.CylinderGeometry(1.25, 1.25, 3.6, 8),
+    new THREE.CylinderGeometry(1.05, 1.05, 3.6, 8),
     new THREE.MeshBasicMaterial({ visible: false }),
   );
   hitMesh.position.y = 1.95;
   hitMesh.layers.set(3);
-  root.add(hitMesh);
+  rig.root.add(hitMesh);
 
-  return { root, turret, muzzleOffset, hitMesh };
+  return {
+    root: rig.root,
+    turret: rig.yawGroup,
+    muzzleOffset: rig.muzzleOffset,
+    hitMesh,
+  };
 }
 
 // Composite 3–10 part Procedural Enemy Mesh Builder

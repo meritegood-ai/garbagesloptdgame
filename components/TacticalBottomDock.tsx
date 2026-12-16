@@ -208,13 +208,23 @@ export function TacticalBottomDock({
     }, new Map<string, number>()),
   );
   const activeLanes = Array.from(new Set(nextWave.groups.map((g) => g.lane)));
+  const laneSummary = activeLanes.map((l) => levelCfg.laneLabels[l] ?? l).join(' + ');
+  const rosterSummary = waveRoster
+    .map(([archKey, count]) => {
+      const eCfg = ENEMY_CONFIGS[archKey as keyof typeof ENEMY_CONFIGS];
+      return `${count}× ${eCfg.displayName}`;
+    })
+    .join(' · ');
+  const waveFullTitle = `W${nextWave.waveNumber}: ${nextWave.title} [${laneSummary}]${
+    levelCfg.mechanicTag ? ` · ${levelCfg.mechanicTag}` : ''
+  } | ${rosterSummary}`;
 
   return (
     <div className="fixed bottom-0 left-0 right-0 mb-0 z-20 w-full flex flex-col items-center pointer-events-none">
       {/* Collapse / Expand Handle cleanly attached to top lip of the docked bar */}
       <button
         onClick={onToggleCollapse}
-        className="pointer-events-auto flex items-center gap-1.5 px-3 py-0.5 text-[11px] font-medium text-stone-300 hover:text-white bg-[#0e1219]/96 border border-b-0 border-white/15 rounded-t-md transition-colors cursor-pointer"
+        className="pointer-events-auto flex items-center gap-1.5 px-3 py-0.5 text-[11px] font-medium text-[#d8ceb8] hover:text-[#f2d68b] bg-[#0e1219]/96 border border-b-0 border-[#4a4031] rounded-t-md transition-colors cursor-pointer"
       >
         {collapsed ? (
           <>
@@ -230,12 +240,12 @@ export function TacticalBottomDock({
       </button>
 
       {!collapsed && (
-        <div className="pointer-events-auto w-full bg-[#0e1219]/96 border-t border-white/15 rounded-none px-4 py-2 text-stone-100">
+        <div className="pointer-events-auto w-full bg-[#0e1219]/96 border-t border-[#4a4031] rounded-none pl-16 pr-4 py-2 text-stone-100">
           {/* MODE 0: PINNED ENEMY INSPECTOR (SINGLE-ROW HORIZONTAL BAR) */}
           {pinnedEnemy && (
             <div className="flex items-center justify-between gap-3 overflow-x-auto">
               {/* Identity + Archetype + Boss Phase */}
-              <div className="flex items-center gap-2 shrink-0 pr-3 border-r border-white/10">
+              <div className="flex items-center gap-2 shrink-0 pr-3 border-r border-[#4a4031]">
                 <div>
                   <div className="flex items-center gap-1.5">
                     <span
@@ -344,7 +354,7 @@ export function TacticalBottomDock({
               {/* Dismiss */}
               <button
                 onClick={onClearPinnedEnemy}
-                className="p-1.5 text-stone-400 hover:text-white bg-white/5 hover:bg-white/10 rounded transition-colors shrink-0 cursor-pointer"
+                className="p-1.5 text-stone-400 hover:text-white bg-[#161b24] hover:bg-[#1f2633] border border-[#4a4031] rounded transition-colors shrink-0 cursor-pointer"
                 aria-label="Dismiss enemy stats"
               >
                 <X className="w-4 h-4" />
@@ -355,8 +365,8 @@ export function TacticalBottomDock({
           {/* MODE 1: EMPTY BUILD PAD SELECTED -> SINGLE-ROW COMPACT 5-TOWER BUILD BAR */}
           {!pinnedEnemy && selectedPad && !selectedTower && (
             <div className="flex items-center justify-between gap-3 overflow-x-auto">
-              <div className="shrink-0 pr-3 border-r border-white/10">
-                <div className="font-display font-bold text-amber-200 text-xs whitespace-nowrap">
+              <div className="shrink-0 pr-3 border-r border-[#4a4031]">
+                <div className="font-display font-bold text-[#f2d68b] text-xs whitespace-nowrap">
                   {selectedPad.label}
                 </div>
                 <div className="text-[10px] text-stone-400 whitespace-nowrap">
@@ -378,8 +388,8 @@ export function TacticalBottomDock({
                       onClick={() => onBuildTower(selectedPad.id, arch)}
                       className={`text-left px-2.5 py-1.5 rounded border transition-colors cursor-pointer ${
                         affordable
-                          ? 'bg-[#151c27] hover:bg-[#1c2534] border-white/12 hover:border-amber-400/60'
-                          : 'bg-[#11151d] border-white/5 opacity-50 cursor-not-allowed'
+                          ? 'bg-[#161b24] hover:bg-[#1f2633] border-[#4a4031] hover:border-[#d4af37]/75'
+                          : 'bg-[#11151d] border-[#4a4031]/35 opacity-50 cursor-not-allowed'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-1">
@@ -389,7 +399,7 @@ export function TacticalBottomDock({
                         >
                           {cfg.displayName}
                         </span>
-                        <span className="font-mono tabular-nums text-[11px] font-semibold text-amber-300 shrink-0">
+                        <span className="font-mono tabular-nums text-[11px] font-semibold text-[#f2d68b] shrink-0">
                           {cfg.tier1.cost}G
                         </span>
                       </div>
@@ -406,7 +416,7 @@ export function TacticalBottomDock({
 
               <button
                 onClick={() => onSelectPad(null)}
-                className="p-1.5 text-stone-400 hover:text-white bg-white/5 hover:bg-white/10 rounded transition-colors shrink-0 cursor-pointer"
+                className="p-1.5 text-stone-400 hover:text-white bg-[#161b24] hover:bg-[#1f2633] border border-[#4a4031] rounded transition-colors shrink-0 cursor-pointer"
                 aria-label="Close pad menu"
               >
                 <X className="w-4 h-4" />
@@ -433,7 +443,7 @@ export function TacticalBottomDock({
             return (
               <div className="flex items-center justify-between gap-3 overflow-x-auto">
                 {/* Tower Identity + Role Badge + Live Stats */}
-                <div className="shrink-0 pr-3 border-r border-white/10">
+                <div className="shrink-0 pr-3 border-r border-[#4a4031]">
                   <div className="flex items-center gap-1.5">
                     <span
                       className="font-display font-bold text-xs whitespace-nowrap"
@@ -473,16 +483,16 @@ export function TacticalBottomDock({
                       title={cfg.tier2.description}
                       className={`text-left px-2.5 py-1 rounded border transition-colors cursor-pointer ${
                         hud.gold >= cfg.tier2.cost
-                          ? 'bg-[#151c27] hover:bg-[#1c2636] border-amber-500/45'
-                          : 'bg-[#11151d] border-white/5 opacity-50 cursor-not-allowed'
+                          ? 'bg-[#161b24] hover:bg-[#1f2633] border-[#c8a45c]/55 hover:border-[#d4af37]'
+                          : 'bg-[#11151d] border-[#4a4031]/35 opacity-50 cursor-not-allowed'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2 text-[11px]">
-                        <span className="flex items-center gap-1 font-semibold text-amber-200 whitespace-nowrap">
+                        <span className="flex items-center gap-1 font-semibold text-[#f2d68b] whitespace-nowrap">
                           <ArrowUpCircle className="w-3.5 h-3.5" />
                           T2: {cfg.tier2.name}
                         </span>
-                        <span className="font-mono tabular-nums font-semibold text-amber-300">
+                        <span className="font-mono tabular-nums font-semibold text-[#d4af37]">
                           {cfg.tier2.cost}G
                         </span>
                       </div>
@@ -508,15 +518,15 @@ export function TacticalBottomDock({
                           title={stats.description}
                           className={`text-left px-2.5 py-1 rounded border transition-colors cursor-pointer ${
                             canAfford
-                              ? 'bg-[#151c27] hover:bg-[#1d2738] border-amber-500/45'
-                              : 'bg-[#11151d] border-white/5 opacity-50 cursor-not-allowed'
+                              ? 'bg-[#161b24] hover:bg-[#1f2633] border-[#c8a45c]/55 hover:border-[#d4af37]'
+                              : 'bg-[#11151d] border-[#4a4031]/35 opacity-50 cursor-not-allowed'
                           }`}
                         >
                           <div className="flex items-center justify-between gap-2 text-[11px]">
-                            <span className="font-semibold text-amber-200 whitespace-nowrap">
+                            <span className="font-semibold text-[#f2d68b] whitespace-nowrap">
                               {tag}: {stats.name}
                             </span>
-                            <span className="font-mono tabular-nums text-amber-300 shrink-0">
+                            <span className="font-mono tabular-nums text-[#d4af37] shrink-0">
                               {stats.cost}G
                             </span>
                           </div>
@@ -529,10 +539,10 @@ export function TacticalBottomDock({
 
                   {selectedTower.tier === 3 && (
                     <div
-                      className="px-2.5 py-1 rounded bg-[#141a24] border border-white/10 text-[10px] whitespace-nowrap"
+                      className="px-2.5 py-1 rounded bg-[#141922] border border-[#4a4031] text-[10px] whitespace-nowrap"
                       title={currStats.description}
                     >
-                      <span className="text-amber-200 font-semibold">{currStats.effectTag}</span>
+                      <span className="text-[#f2d68b] font-semibold">{currStats.effectTag}</span>
                       <span className="text-stone-500 mx-1.5">·</span>
                       <span className="font-mono tabular-nums text-stone-300">
                         {Math.round(selectedTower.damageDealt).toLocaleString()} DMG · {selectedTower.kills}K ·{' '}
@@ -543,15 +553,15 @@ export function TacticalBottomDock({
                 </div>
 
                 {/* Compact Targeting Selector */}
-                <div className="flex items-center gap-1.5 shrink-0 pl-2 border-l border-white/10">
-                  <Crosshair className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <div className="flex items-center gap-1.5 shrink-0 pl-2 border-l border-[#4a4031]">
+                  <Crosshair className="w-3.5 h-3.5 text-[#d4af37] shrink-0" />
                   <select
                     aria-label="Targeting priority"
                     value={selectedTower.priority}
                     onChange={(e) =>
                       onSetPriority(selectedPad.id, e.target.value as TargetingPriority)
                     }
-                    className="bg-[#151c27] text-stone-100 text-[11px] font-medium border border-white/15 rounded px-2 py-1 focus:outline-none focus:border-amber-400 cursor-pointer"
+                    className="bg-[#161b24] text-stone-100 text-[11px] font-medium border border-[#4a4031] rounded px-2 py-1 focus:outline-none focus:border-[#d4af37] cursor-pointer"
                   >
                     {PRIORITY_OPTIONS.map((opt) => (
                       <option key={opt.value} value={opt.value} className="bg-[#0e1219] text-stone-100">
@@ -562,7 +572,7 @@ export function TacticalBottomDock({
                 </div>
 
                 {/* Compact Runestone Socket Control */}
-                <div className="flex items-center gap-1.5 shrink-0 pl-2 border-l border-white/10">
+                <div className="flex items-center gap-1.5 shrink-0 pl-2 border-l border-[#4a4031]">
                   <Gem className="w-3.5 h-3.5 text-sky-400 shrink-0" />
                   {selectedTower.socketedRunestone ? (
                     <div className="flex items-center gap-1.5 px-2 py-1 rounded bg-[#141a24] border border-sky-400/35 text-[11px] whitespace-nowrap">
@@ -615,7 +625,7 @@ export function TacticalBottomDock({
                 </div>
 
                 {/* Sell + Close */}
-                <div className="flex items-center gap-1.5 shrink-0 pl-2 border-l border-white/10">
+                <div className="flex items-center gap-1.5 shrink-0 pl-2 border-l border-[#4a4031]">
                   <button
                     onClick={() => onSellTower(selectedPad.id)}
                     className="flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-red-200 bg-red-950/60 hover:bg-red-900/70 border border-red-500/35 rounded transition-colors whitespace-nowrap cursor-pointer"
@@ -625,7 +635,7 @@ export function TacticalBottomDock({
                   </button>
                   <button
                     onClick={() => onSelectPad(null)}
-                    className="p-1.5 text-stone-400 hover:text-white bg-white/5 hover:bg-white/10 rounded transition-colors cursor-pointer"
+                    className="p-1.5 text-stone-400 hover:text-white bg-[#161b24] hover:bg-[#1f2633] border border-[#4a4031] rounded transition-colors cursor-pointer"
                     aria-label="Close inspector"
                   >
                     <X className="w-4 h-4" />
@@ -637,46 +647,49 @@ export function TacticalBottomDock({
 
           {/* MODE 3: DEFAULT SINGLE-ROW WAVE INTEL & COMBO STRIP */}
           {!pinnedEnemy && !selectedPad && (
-            <div className="flex items-center justify-between gap-4 overflow-x-auto text-xs">
-              {/* Next Wave Roster */}
-              <div className="flex items-center gap-2.5 min-w-0 shrink-0">
-                <span className="font-display font-bold text-amber-200 whitespace-nowrap">
+            <div className="flex items-center justify-between gap-4 min-w-0 text-xs">
+              {/* Next Wave Roster (constrained & truncated with full-composition tooltip) */}
+              <div
+                className="flex-1 min-w-0 truncate"
+                title={waveFullTitle}
+              >
+                <span className="font-display font-bold text-[#f2d68b] mr-2.5">
                   W{nextWave.waveNumber}: {nextWave.title}
                 </span>
-                <span className="text-[11px] text-stone-400 whitespace-nowrap">
-                  [{activeLanes.map((l) => levelCfg.laneLabels[l] ?? l).join(' + ')}]
+                <span className="text-[11px] text-stone-400 mr-2.5">
+                  [{laneSummary}]
                 </span>
                 {levelCfg.mechanicTag && (
-                  <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-400/35 text-[10px] font-semibold text-amber-200 whitespace-nowrap shrink-0">
+                  <span className="inline-block px-1.5 py-0.5 rounded bg-[#d4af37]/15 border border-[#c8a45c]/45 text-[10px] font-semibold text-[#f2d68b] mr-2.5">
                     {levelCfg.mechanicTag}
                   </span>
                 )}
-                <span className="text-stone-600">|</span>
-                <div className="flex items-center gap-2.5 text-[11px] whitespace-nowrap">
-                  {waveRoster.map(([archKey, count]) => {
-                    const eCfg = ENEMY_CONFIGS[archKey as keyof typeof ENEMY_CONFIGS];
-                    return (
-                      <span
-                        key={`wave-${nextWave.waveNumber}-${archKey}`}
-                        className="text-stone-200 font-mono tabular-nums"
-                      >
-                        <span className="font-semibold" style={{ color: eCfg.accentHex }}>
-                          {count}×
-                        </span>{' '}
-                        <span className="font-sans">{eCfg.displayName}</span>
-                      </span>
-                    );
-                  })}
-                </div>
+                <span className="text-[#4a4031] mr-2.5">|</span>
+                {waveRoster.map(([archKey, count], idx) => {
+                  const eCfg = ENEMY_CONFIGS[archKey as keyof typeof ENEMY_CONFIGS];
+                  return (
+                    <span
+                      key={`wave-${nextWave.waveNumber}-${archKey}`}
+                      className={`text-[11px] text-stone-200 font-mono tabular-nums ${
+                        idx < waveRoster.length - 1 ? 'mr-2.5' : ''
+                      }`}
+                    >
+                      <span className="font-semibold" style={{ color: eCfg.accentHex }}>
+                        {count}×
+                      </span>{' '}
+                      <span className="font-sans">{eCfg.displayName}</span>
+                    </span>
+                  );
+                })}
               </div>
 
               {/* Compact Combo Formula Reference + Unsocketed Runestones */}
-              <div className="hidden xl:flex items-center gap-3 pl-3 border-l border-white/10 text-[11px] whitespace-nowrap">
+              <div className="hidden xl:flex items-center gap-3 pl-3 border-l border-[#4a4031] text-[11px] whitespace-nowrap shrink-0">
                 {hud.ownedRunestones.length > 0 ? (
                   <span className="inline-flex items-center gap-1.5 text-sky-200">
                     <Gem className="w-3.5 h-3.5 text-sky-400" />
                     Unsocketed:{' '}
-                    <span className="text-amber-200 font-semibold">
+                    <span className="text-[#f2d68b] font-semibold">
                       {hud.ownedRunestones.map((id) => RUNESTONE_CONFIGS[id].name).join(', ')}
                     </span>
                     <span className="text-stone-400">(select tower)</span>
@@ -694,13 +707,13 @@ export function TacticalBottomDock({
               </div>
 
               {/* Right Quick Hint + Reset View */}
-              <div className="flex items-center gap-2.5 shrink-0 pl-2 border-l border-white/10">
+              <div className="flex items-center gap-2.5 shrink-0 pl-2 border-l border-[#4a4031]">
                 <span className="hidden md:inline text-[11px] text-stone-400 whitespace-nowrap">
                   Click pad to build · Click foe to inspect
                 </span>
                 <button
                   onClick={onResetCamera}
-                  className="flex items-center gap-1 px-2.5 py-1 text-[11px] text-stone-200 bg-white/10 hover:bg-white/15 rounded transition-colors whitespace-nowrap cursor-pointer"
+                  className="flex items-center gap-1 px-2.5 py-1 text-[11px] text-stone-200 bg-[#161b24] hover:bg-[#1f2633] border border-[#4a4031] rounded transition-colors whitespace-nowrap cursor-pointer"
                 >
                   <RotateCcw className="w-3 h-3" />
                   Reset (R)

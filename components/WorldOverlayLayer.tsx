@@ -34,6 +34,7 @@ interface WorldOverlayLayerProps {
   floaters: ProjectedFloater[];
   hoveredEnemy: HoveredEnemyTooltip | null;
   hoveredTower: HoveredTowerTooltip | null;
+  showTelemetry?: boolean;
 }
 
 function TowerRoleBadgePill({ role }: { role: ComboRoleBadge }) {
@@ -65,17 +66,52 @@ function TowerRoleBadgePill({ role }: { role: ComboRoleBadge }) {
   );
 }
 
-function clampTooltipPos(cursorX: number, cursorY: number, tipW: number, tipH: number) {
+function clampTooltipPos(
+  cursorX: number,
+  cursorY: number,
+  tipW: number,
+  tipH: number,
+  avoidRightTelemetry = false,
+) {
   const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
   const vh = typeof window !== 'undefined' ? window.innerHeight : 720;
-  const x =
-    cursorX + 16 + tipW > vw - 8
-      ? Math.max(8, cursorX - tipW - 14)
-      : cursorX + 16;
-  const y =
+  const f1El =
+    avoidRightTelemetry && typeof document !== 'undefined'
+      ? document.getElementById('balance-telemetry-overlay')
+      : null;
+  const f1Rect = f1El ? f1El.getBoundingClientRect() : null;
+
+  let y =
     cursorY + 14 + tipH > vh - 76
       ? Math.max(58, cursorY - tipH - 10)
       : Math.max(58, cursorY + 14);
+
+  let rightBound = vw - 8;
+  if (f1Rect) {
+    rightBound = f1Rect.left - 12;
+  } else if (avoidRightTelemetry) {
+    const telemetryWidth = Math.min(560, Math.round(vw * 0.94));
+    rightBound = Math.max(tipW + 16, vw - telemetryWidth - 24);
+  }
+
+  let x =
+    cursorX + 16 + tipW > rightBound
+      ? Math.max(8, cursorX - tipW - 14)
+      : cursorX + 16;
+
+  if (f1Rect && x + tipW > f1Rect.left - 12 && y < f1Rect.bottom + 8 && y + tipH > f1Rect.top - 8) {
+    if (f1Rect.left - 12 - tipW >= 8) {
+      x = f1Rect.left - 12 - tipW;
+    } else if (f1Rect.bottom + 12 + tipH <= vh - 76) {
+      y = f1Rect.bottom + 12;
+      x = Math.min(vw - tipW - 8, Math.max(8, cursorX - tipW * 0.5));
+    } else {
+      x = Math.max(8, f1Rect.left - 12 - tipW);
+    }
+  } else if (avoidRightTelemetry && x + tipW > rightBound) {
+    x = Math.max(8, rightBound - tipW);
+  }
+
   return { x, y };
 }
 
@@ -141,15 +177,16 @@ export const WorldOverlayLayer = React.memo(function WorldOverlayLayer({
   floaters,
   hoveredEnemy,
   hoveredTower,
+  showTelemetry = false,
 }: WorldOverlayLayerProps) {
-  // Clamp tooltips inside viewport so they never overflow edges or top/bottom HUD bars
+  // Clamp tooltips inside viewport so they never overflow edges, top/bottom HUD bars, or open TelemetryOverlay
   const enemyTooltipPos = hoveredEnemy
-    ? clampTooltipPos(hoveredEnemy.cursorX, hoveredEnemy.cursorY, 248, 132)
+    ? clampTooltipPos(hoveredEnemy.cursorX, hoveredEnemy.cursorY, 248, 132, showTelemetry)
     : null;
 
   const towerTooltipPos =
     !hoveredEnemy && hoveredTower
-      ? clampTooltipPos(hoveredTower.cursorX, hoveredTower.cursorY, 276, 204)
+      ? clampTooltipPos(hoveredTower.cursorX, hoveredTower.cursorY, 276, 204, showTelemetry)
       : null;
 
   return (

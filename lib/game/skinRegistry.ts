@@ -18,6 +18,7 @@ export interface TolkienSkinConfig {
   slateTint: number;
   ironTint: number;
   timberTint: number;
+  brassTint: number;
   bannerColor: number;
   fogHex: number;
   keyColor: number;
@@ -36,6 +37,7 @@ export const TOLKIEN_SKINS: Record<TolkienSkinId, TolkienSkinConfig> = {
     slateTint: 0xffffff,
     ironTint: 0xffffff,
     timberTint: 0xffffff,
+    brassTint: 0xffffff,
     bannerColor: 0x1e3a5f,
     fogHex: 0x111622,
     keyColor: 0xfff0d4,
@@ -52,6 +54,7 @@ export const TOLKIEN_SKINS: Record<TolkienSkinId, TolkienSkinConfig> = {
     slateTint: 0xbec7bf,
     ironTint: 0xcbd5e1,
     timberTint: 0xd6b88a,
+    brassTint: 0xf7e7b4,
     bannerColor: 0x8a6d2f,
     fogHex: 0x1c241d,
     keyColor: 0xffe8b8,
@@ -68,6 +71,7 @@ export const TOLKIEN_SKINS: Record<TolkienSkinId, TolkienSkinConfig> = {
     slateTint: 0x9aa0a6,
     ironTint: 0xd99b52,
     timberTint: 0x9c7b5a,
+    brassTint: 0xebb972,
     bannerColor: 0x7c2d12,
     fogHex: 0x141218,
     keyColor: 0xffd2a1,
@@ -84,6 +88,7 @@ export const TOLKIEN_SKINS: Record<TolkienSkinId, TolkienSkinConfig> = {
     slateTint: 0x7a7673,
     ironTint: 0x8f8b88,
     timberTint: 0x6e6259,
+    brassTint: 0xc2ab8d,
     bannerColor: 0x451a1a,
     fogHex: 0x1c1714,
     keyColor: 0xe8bfa0,
@@ -108,6 +113,7 @@ export function applyTolkienSkin(
   pbr.slateRoof.color.setHex(skin.slateTint);
   pbr.orcIron.color.setHex(skin.ironTint);
   pbr.charredTimber.color.setHex(skin.timberTint);
+  pbr.burnishedBrass.color.setHex(skin.brassTint);
   pbr.invaderHide.color.setHex(0xffffff);
   pbr.invaderArmor.color.setHex(0xffffff);
   pbr.invaderLeather.color.setHex(0xffffff);

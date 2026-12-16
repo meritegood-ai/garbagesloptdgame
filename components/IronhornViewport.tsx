@@ -91,9 +91,23 @@ export function IronhornViewport() {
   const [hoveredTower, setHoveredTower] = useState<HoveredTowerTooltip | null>(null);
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [showTelemetry, setShowTelemetry] = useState(false);
+  const [showAudio, setShowAudio] = useState(false);
   const [showVisuals, setShowVisuals] = useState(false);
   const [showRangeRings, setShowRangeRings] = useState(true);
   const [showUnityModal, setShowUnityModal] = useState(false);
+  const [audioMuted, setAudioMuted] = useState(false);
+  const [sfxVolume, setSfxVolume] = useState(0.85);
+  const [ambienceVolume, setAmbienceVolume] = useState(0.45);
+
+  useEffect(() => {
+    setAudioMuted(audioEngine.isMuted());
+    setSfxVolume(audioEngine.getSfxVolume());
+    setAmbienceVolume(audioEngine.getAmbienceVolume());
+  }, []);
+
+  useEffect(() => {
+    setAudioMuted(hud.soundMuted);
+  }, [hud.soundMuted]);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -146,86 +160,64 @@ export function IronhornViewport() {
         floaters={floaters}
         hoveredEnemy={hoveredEnemy}
         hoveredTower={hoveredTower}
+        showTelemetry={showTelemetry}
       />
 
-      {/* Top Tactical Command Bar (Single-Row, High-Readability, No Blur Over WebGL) */}
-      <header className="fixed top-0 inset-x-0 z-20 h-13 bg-[#0e1219]/95 border-b border-white/12 px-4 flex items-center justify-between gap-3">
-        {/* Zone 1: Level Selector + Core Battlefield Resources */}
-        <div className="flex items-center gap-3.5 min-w-0">
-          <nav
-            aria-label="Level Selector"
-            className="flex items-center bg-[#151c27] border border-white/12 rounded-md p-0.5 shrink-0"
-          >
-            {LEVEL_ORDER.map((lvlId, idx) => {
-              const cfg = getLevelConfig(lvlId);
-              const active = hud.levelId === lvlId;
-              return (
-                <button
-                  key={lvlId}
-                  onClick={() => engineRef.current?.loadLevel(lvlId)}
-                  title={`${cfg.shortLabel}${cfg.mechanicTag ? ` · ${cfg.mechanicTag}` : ''}`}
-                  className={`px-2 py-1 text-[11px] font-display tracking-wide rounded transition-colors whitespace-nowrap cursor-pointer border ${
-                    active
-                      ? 'bg-amber-500/20 text-amber-200 border-amber-400/45 font-bold'
-                      : 'text-stone-400 hover:text-stone-100 border-transparent font-medium'
-                  }`}
-                >
-                  <span className="hidden 2xl:inline">{cfg.shortLabel}</span>
-                  <span className="hidden md:inline 2xl:hidden">
-                    L{idx + 1}: {cfg.name}
-                  </span>
-                  <span className="md:hidden">L{idx + 1}</span>
-                </button>
-              );
-            })}
-          </nav>
+      {/* Top Tactical Command Bar (Single-Row, Forged-Iron & Burnished Gold, 1280px Safe) */}
+      <header className="fixed top-0 inset-x-0 z-20 h-11 bg-[#0e1219]/96 border-b border-[#4a4031] px-2.5 flex items-center justify-between gap-2">
+        {/* Left: Level Selector Tabs */}
+        <nav
+          aria-label="Level Selector"
+          className="flex items-center gap-0.5 bg-[#151a23] border border-[#4a4031] rounded-md p-0.5 shrink-0"
+        >
+          {LEVEL_ORDER.map((lvlId, idx) => {
+            const cfg = getLevelConfig(lvlId);
+            const active = hud.levelId === lvlId;
+            return (
+              <button
+                key={lvlId}
+                onClick={() => engineRef.current?.loadLevel(lvlId)}
+                title={`${cfg.shortLabel}${cfg.mechanicTag ? ` · ${cfg.mechanicTag}` : ''}`}
+                className={`px-1.5 py-1 text-[11px] font-sans tracking-tight 2xl:px-2 2xl:font-display 2xl:tracking-wide rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
+                  active
+                    ? 'bg-[#d4af37]/18 text-[#f2d68b] border-[#d4af37]/65 font-semibold'
+                    : 'text-stone-400 hover:text-stone-100 border-transparent font-medium'
+                }`}
+              >
+                <span className="hidden 2xl:inline">{cfg.shortLabel}</span>
+                <span className="hidden lg:inline 2xl:hidden">
+                  L{idx + 1}: {cfg.name}
+                </span>
+                <span className="lg:hidden">L{idx + 1}</span>
+              </button>
+            );
+          })}
+        </nav>
 
-          <div className="flex items-center gap-3.5 text-xs font-mono tabular-nums">
-            <span className="flex items-center gap-1.5 text-red-300 font-semibold whitespace-nowrap">
-              <Heart className="w-3.5 h-3.5 text-red-400" />
-              {hud.lives}/{hud.maxLives}
-            </span>
-            <span className="flex items-center gap-1.5 text-amber-300 font-semibold whitespace-nowrap">
-              <Coins className="w-3.5 h-3.5 text-amber-400" />
-              {hud.gold}G
-            </span>
-            <span className="flex items-center gap-1.5 text-stone-100 font-semibold whitespace-nowrap">
-              <Swords className="w-3.5 h-3.5 text-stone-400" />
-              {hud.isEndless
-                ? `Endless #${hud.waveNumber}`
-                : `Wave ${hud.waveNumber}/${hud.totalWaves}`}
-            </span>
-            <span className="hidden md:flex items-center gap-1.5 text-sky-300 whitespace-nowrap">
-              <Sparkles className="w-3.5 h-3.5 text-sky-400" />
-              {hud.comboKills} Combo Kills
-            </span>
-          </div>
-        </div>
-
-        {/* Zone 2: Time Controls & Call Wave Early */}
-        <div className="flex items-center gap-2 shrink-0">
+        {/* Right: Time Controls, Wave Trigger, Audio, Visuals, Telemetry, Unity C# Package */}
+        <div className="flex items-center gap-1 shrink-0">
           <button
             onClick={() => engineRef.current?.togglePause()}
-            className={`px-2.5 py-1.5 rounded-md text-xs font-medium flex items-center gap-1 border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`px-2 py-1 rounded text-[11px] font-medium flex items-center gap-1 border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               hud.isPaused
-                ? 'bg-amber-500 text-slate-950 border-amber-400'
-                : 'bg-[#151c27] text-stone-200 border-white/12 hover:bg-[#1c2534]'
+                ? 'bg-[#d4af37] text-[#0d1016] border-[#f2d68b]/60 font-semibold'
+                : 'bg-[#161b24] text-stone-200 border-[#4a4031] hover:bg-[#1f2633]'
             }`}
             title="Pause / Resume (Space)"
           >
-            {hud.isPaused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
+            {hud.isPaused ? <Play className="w-3 h-3" /> : <Pause className="w-3 h-3" />}
             <span className="hidden sm:inline">{hud.isPaused ? 'Resume' : 'Pause'}</span>
           </button>
 
-          <div className="flex items-center bg-[#151c27] border border-white/12 rounded-md p-0.5">
+          <div className="flex items-center bg-[#151a23] border border-[#4a4031] rounded p-0.5 shrink-0">
             {([1, 2, 3] as const).map((spd) => (
               <button
                 key={spd}
                 onClick={() => engineRef.current?.setTimeScale(spd)}
-                className={`px-2 py-1 text-xs font-mono rounded transition-colors cursor-pointer ${
+                className={`px-1.5 py-0.5 text-[11px] font-mono rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
                   hud.timeScale === spd
-                    ? 'bg-amber-500/25 text-amber-200 font-semibold'
-                    : 'text-stone-400 hover:text-stone-100'
+                    ? 'bg-[#d4af37]/20 text-[#f2d68b] border-[#c8a45c]/50 font-semibold'
+                    : 'text-stone-400 hover:text-stone-100 border-transparent'
                 }`}
                 title={`Speed ${spd}x (Key ${spd})`}
               >
@@ -236,20 +228,20 @@ export function IronhornViewport() {
 
           <button
             onClick={() => engineRef.current?.toggleAutoWave()}
-            className={`hidden lg:flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`hidden lg:flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               hud.autoWave
-                ? 'bg-emerald-500/20 text-emerald-200 border-emerald-500/40'
-                : 'bg-[#151c27] text-stone-300 border-white/12 hover:bg-[#1c2534]'
+                ? 'bg-emerald-500/18 text-emerald-200 border-emerald-500/45'
+                : 'bg-[#161b24] text-stone-300 border-[#4a4031] hover:bg-[#1f2633]'
             }`}
           >
-            <FastForward className="w-3.5 h-3.5" />
+            <FastForward className="w-3 h-3" />
             Auto-Wave
           </button>
 
           {hud.canCallEarly && (
             <button
               onClick={() => engineRef.current?.callWaveEarly()}
-              className="px-3.5 py-1.5 rounded-md text-xs font-semibold bg-amber-500 hover:bg-amber-400 text-slate-950 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="px-2.5 py-1 rounded text-[11px] font-semibold bg-[#d4af37] hover:bg-[#e0be52] text-[#0d1016] border border-[#f2d68b]/50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               {hud.waveNumber === 1 && Object.keys(hud.towers).length === 0
                 ? 'Start Wave 1'
@@ -259,29 +251,41 @@ export function IronhornViewport() {
             </button>
           )}
 
-          {hud.phase === GamePhase.Combat && (
-            <span className="px-2.5 py-1 text-xs font-mono tabular-nums text-stone-300 whitespace-nowrap">
-              Foes: {hud.activeEnemiesCount}
-            </span>
-          )}
-        </div>
+          <div className="w-px h-4 bg-[#4a4031] mx-0.5 shrink-0" />
 
-        {/* Zone 3: Audio, F1 Telemetry, Unity C# Package */}
-        <div className="flex items-center gap-1.5 shrink-0">
           <button
-            onClick={() => engineRef.current?.toggleMute()}
-            className="p-2 text-stone-300 hover:text-white bg-[#151c27] hover:bg-[#1c2534] border border-white/12 rounded-md transition-colors cursor-pointer"
-            title="Toggle Procedural Audio"
-            aria-label="Toggle sound"
+            onClick={() => {
+              setShowAudio((v) => {
+                const next = !v;
+                if (next) setShowVisuals(false);
+                return next;
+              });
+            }}
+            className={`p-1.5 rounded border transition-colors shrink-0 cursor-pointer ${
+              showAudio
+                ? 'bg-[#d4af37]/20 text-[#f2d68b] border-[#d4af37]/65'
+                : audioMuted
+                  ? 'bg-[#161b24] text-red-300 border-[#4a4031] hover:bg-[#1f2633]'
+                  : 'bg-[#161b24] text-stone-300 hover:text-white border-[#4a4031] hover:bg-[#1f2633]'
+            }`}
+            title="Audio Controls (Mute, SFX & Ambience)"
+            aria-label="Audio controls"
+            aria-expanded={showAudio}
           >
-            {hud.soundMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+            {audioMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
           </button>
           <button
-            onClick={() => setShowVisuals((v) => !v)}
-            className={`flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            onClick={() => {
+              setShowVisuals((v) => {
+                const next = !v;
+                if (next) setShowAudio(false);
+                return next;
+              });
+            }}
+            className={`flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               showVisuals
-                ? 'bg-amber-500/20 text-amber-200 border-amber-400/50'
-                : 'bg-[#151c27] text-stone-200 border-white/12 hover:bg-[#1c2534]'
+                ? 'bg-[#d4af37]/20 text-[#f2d68b] border-[#d4af37]/65'
+                : 'bg-[#161b24] text-stone-200 border-[#4a4031] hover:bg-[#1f2633]'
             }`}
             title="Visuals: Quality Preset & Realm Skin"
           >
@@ -289,30 +293,63 @@ export function IronhornViewport() {
           </button>
           <button
             onClick={() => setShowTelemetry((v) => !v)}
-            className={`flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               showTelemetry
-                ? 'bg-sky-500/20 text-sky-200 border-sky-400/45'
-                : 'bg-[#151c27] text-stone-200 border-white/12 hover:bg-[#1c2534]'
+                ? 'bg-sky-500/20 text-sky-200 border-sky-400/50'
+                : 'bg-[#161b24] text-stone-200 border-[#4a4031] hover:bg-[#1f2633]'
             }`}
             title="Toggle Balance Telemetry Overlay (F1)"
           >
-            <BarChart3 className="w-3.5 h-3.5" />
+            <BarChart3 className="w-3 h-3 shrink-0" />
             <span className="hidden xl:inline">Telemetry (F1)</span>
           </button>
           <button
             onClick={() => setShowUnityModal(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-amber-200 bg-[#1a2230] hover:bg-[#232d40] border border-amber-500/40 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-[#ecd082] bg-[#181d27] hover:bg-[#212836] border border-[#c8a45c]/55 rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <Code2 className="w-3.5 h-3.5" />
+            <Code2 className="w-3 h-3 shrink-0" />
             Unity C# Package
           </button>
         </div>
       </header>
 
+      {/* Compact Live Run Stats Sub-Strip directly underneath Level Selector Tabs */}
+      <div className="pointer-events-none fixed top-11 left-2.5 z-20 inline-flex items-center gap-3 px-3 py-1 bg-[#0e1219]/92 border border-t-0 border-[#4a4031] rounded-b-md text-[11px] font-mono tabular-nums shadow-md">
+        <span className="flex items-center gap-1.5 text-red-300 font-semibold whitespace-nowrap">
+          <Heart className="w-3.5 h-3.5 text-red-400" />
+          {hud.lives}/{hud.maxLives}
+        </span>
+        <span className="w-px h-3 bg-[#4a4031]" />
+        <span className="flex items-center gap-1.5 text-[#f2d68b] font-semibold whitespace-nowrap">
+          <Coins className="w-3.5 h-3.5 text-[#d4af37]" />
+          {hud.gold}G
+        </span>
+        <span className="w-px h-3 bg-[#4a4031]" />
+        <span className="flex items-center gap-1.5 text-[#e6dcc6] font-semibold whitespace-nowrap">
+          <Swords className="w-3.5 h-3.5 text-[#c8a45c]" />
+          {hud.isEndless
+            ? `Endless #${hud.waveNumber}`
+            : `Wave ${hud.waveNumber}/${hud.totalWaves}`}
+        </span>
+        {hud.phase === GamePhase.Combat && (
+          <>
+            <span className="w-px h-3 bg-[#4a4031]" />
+            <span className="text-stone-200 font-semibold whitespace-nowrap">
+              Foes: {hud.activeEnemiesCount}
+            </span>
+          </>
+        )}
+        <span className="w-px h-3 bg-[#4a4031]" />
+        <span className="flex items-center gap-1.5 text-sky-300 whitespace-nowrap">
+          <Sparkles className="w-3.5 h-3.5 text-sky-400" />
+          {hud.comboKills} Combo Kills
+        </span>
+      </div>
+
       {/* Subtle Wave / Event Announcement Banner */}
       {hud.bannerMessage && (
-        <div className="pointer-events-none fixed top-16 left-1/2 -translate-x-1/2 z-20 px-5 py-2 bg-[#0e1219]/92 border border-amber-500/40 rounded-lg shadow-xl text-center">
-          <div className="font-display text-sm font-bold tracking-wide text-amber-200">
+        <div className="pointer-events-none fixed top-20 left-1/2 -translate-x-1/2 z-20 px-5 py-2 bg-[#0e1219]/94 border border-[#c8a45c]/55 rounded-lg shadow-xl text-center">
+          <div className="font-display text-sm font-bold tracking-wide text-[#f2d68b]">
             {hud.bannerMessage}
           </div>
         </div>
@@ -320,11 +357,11 @@ export function IronhornViewport() {
 
       {/* Non-Blocking Elite Runestone Draft Strip (Waves 4, 8, 10) */}
       {hud.pendingDraft && (
-        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-30 w-[min(680px,94vw)] bg-[#0e1219]/98 border border-sky-400/50 rounded-xl shadow-2xl p-4">
+        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-30 w-[min(680px,94vw)] bg-[#0e1219]/98 border border-[#c8a45c]/60 rounded-xl shadow-2xl p-4">
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-2">
               <Gem className="w-4 h-4 text-sky-400" />
-              <span className="font-display text-sm font-bold text-amber-200">
+              <span className="font-display text-sm font-bold text-[#f2d68b]">
                 Elite Loot Drop — Draft 1 Tactical Runestone
               </span>
             </div>
@@ -339,7 +376,7 @@ export function IronhornViewport() {
                 <button
                   key={`draft-${hud.waveNumber}-${stoneId}-${idx}`}
                   onClick={() => engineRef.current?.selectRunestoneDraft(stoneId)}
-                  className="text-left p-3 rounded-lg bg-[#151c27] hover:bg-[#1c2636] border border-white/12 hover:border-sky-400/60 transition-colors cursor-pointer"
+                  className="text-left p-3 rounded-lg bg-[#161b24] hover:bg-[#1f2633] border border-[#4a4031] hover:border-[#d4af37]/75 transition-colors cursor-pointer"
                 >
                   <div className="flex items-center justify-between gap-1.5">
                     <div className="text-xs font-semibold truncate" style={{ color: cfg.colorHex }}>
@@ -370,13 +407,97 @@ export function IronhornViewport() {
 
       {/* Toggleable F1 Balance Telemetry Overlay */}
       {showTelemetry && (
-        <TelemetryOverlay hud={hud} onClose={() => setShowTelemetry(false)} />
+        <TelemetryOverlay
+          hud={hud}
+          onClose={() => setShowTelemetry(false)}
+          onCopyJson={() => engineRef.current?.getTelemetryExportJson() ?? '{}'}
+        />
+      )}
+
+      {/* Compact Forged-Iron Audio Popover */}
+      {showAudio && (
+        <div className="fixed top-14 right-3 z-30 w-64 bg-[#11151d]/96 border border-[#4a4031] rounded-lg shadow-2xl p-3 text-xs text-stone-200 space-y-3">
+          <div className="flex items-center justify-between border-b border-[#4a4031] pb-1.5">
+            <span className="font-semibold text-[#f2d68b]">Audio Controls</span>
+            <button
+              onClick={() => setShowAudio(false)}
+              className="text-[11px] text-stone-400 hover:text-stone-100 cursor-pointer"
+              aria-label="Close audio controls"
+            >
+              Done
+            </button>
+          </div>
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] text-stone-300">Mute</span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={audioMuted}
+              onClick={() => {
+                const nextMuted = !audioMuted;
+                audioEngine.setMuted(nextMuted);
+                setAudioMuted(nextMuted);
+                if (!nextMuted) audioEngine.playUiClick();
+              }}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-[11px] font-semibold transition-colors cursor-pointer ${
+                audioMuted
+                  ? 'bg-red-950/65 border-red-500/45 text-red-200 hover:bg-red-900/65'
+                  : 'bg-[#d4af37]/20 border-[#d4af37]/65 text-[#f2d68b] hover:bg-[#d4af37]/30'
+              }`}
+            >
+              {audioMuted ? <VolumeX className="w-3 h-3" /> : <Volume2 className="w-3 h-3" />}
+              {audioMuted ? 'Muted' : 'Active'}
+            </button>
+          </div>
+          <div className="space-y-1 pt-1 border-t border-[#4a4031]">
+            <div className="flex justify-between text-[11px] text-stone-400">
+              <span>SFX</span>
+              <span className="font-mono tabular-nums text-[#f2d68b]">
+                {Math.round(sfxVolume * 100)}%
+              </span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={Math.round(sfxVolume * 100)}
+              onChange={(e) => {
+                const v = Number(e.target.value) / 100;
+                audioEngine.setSfxVolume(v);
+                setSfxVolume(v);
+              }}
+              aria-label="SFX volume"
+              className="w-full accent-amber-500 cursor-pointer"
+            />
+          </div>
+          <div className="space-y-1">
+            <div className="flex justify-between text-[11px] text-stone-400">
+              <span>Ambience</span>
+              <span className="font-mono tabular-nums text-[#f2d68b]">
+                {Math.round(ambienceVolume * 100)}%
+              </span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={Math.round(ambienceVolume * 100)}
+              onChange={(e) => {
+                const v = Number(e.target.value) / 100;
+                audioEngine.setAmbienceVolume(v);
+                setAmbienceVolume(v);
+              }}
+              aria-label="Ambience volume"
+              className="w-full accent-amber-500 cursor-pointer"
+            />
+          </div>
+        </div>
       )}
 
       {/* Compact Visuals Popover */}
       {showVisuals && (
-        <div className="fixed top-16 right-4 z-30 w-64 bg-[#12161d]/96 border border-amber-500/35 rounded-lg shadow-2xl p-3 text-xs text-stone-200 space-y-3">
-          <div className="font-semibold text-amber-200 border-b border-amber-500/20 pb-1.5">
+        <div className="fixed top-14 right-3 z-30 w-64 bg-[#11151d]/96 border border-[#4a4031] rounded-lg shadow-2xl p-3 text-xs text-stone-200 space-y-3">
+          <div className="font-semibold text-[#f2d68b] border-b border-[#4a4031] pb-1.5">
             Realm Visuals
           </div>
           <div className="space-y-1">
@@ -388,8 +509,8 @@ export function IronhornViewport() {
                   onClick={() => engineRef.current?.setQualityPreset(p)}
                   className={`px-1.5 py-1 rounded border text-[11px] cursor-pointer ${
                     hud.perf?.preset === p
-                      ? 'bg-amber-500/25 border-amber-400 text-amber-100'
-                      : 'bg-[#19202b] border-white/10 text-stone-300 hover:bg-[#222b3a]'
+                      ? 'bg-[#d4af37]/20 border-[#d4af37] text-[#f2d68b]'
+                      : 'bg-[#161b24] border-[#4a4031] text-stone-300 hover:bg-[#1f2633]'
                   }`}
                 >
                   {p}
@@ -413,8 +534,8 @@ export function IronhornViewport() {
                   onClick={() => engineRef.current?.setTolkienSkin(id)}
                   className={`px-2 py-1 rounded border text-[11px] text-left cursor-pointer ${
                     hud.perf?.skin === id
-                      ? 'bg-amber-500/25 border-amber-400 text-amber-100'
-                      : 'bg-[#19202b] border-white/10 text-stone-300 hover:bg-[#222b3a]'
+                      ? 'bg-[#d4af37]/20 border-[#d4af37] text-[#f2d68b]'
+                      : 'bg-[#161b24] border-[#4a4031] text-stone-300 hover:bg-[#1f2633]'
                   }`}
                 >
                   {label}
@@ -422,7 +543,7 @@ export function IronhornViewport() {
               ))}
             </div>
           </div>
-          <label className="flex items-center justify-between pt-1 border-t border-white/10 cursor-pointer">
+          <label className="flex items-center justify-between pt-1 border-t border-[#4a4031] cursor-pointer">
             <span className="text-stone-300">Show Range Rings</span>
             <input
               type="checkbox"
@@ -433,10 +554,10 @@ export function IronhornViewport() {
               }}
             />
           </label>
-          <div className="space-y-1 pt-1 border-t border-white/10">
+          <div className="space-y-1 pt-1 border-t border-[#4a4031]">
             <div className="flex justify-between text-[11px] text-stone-400">
               <span>Master Volume</span>
-              <span className="font-mono tabular-nums text-amber-200">
+              <span className="font-mono tabular-nums text-[#f2d68b]">
                 {Math.round(audioEngine.getMasterVolume() * 100)}%
               </span>
             </div>
@@ -471,10 +592,10 @@ export function IronhornViewport() {
       {/* Victory / Defeat Post-Match Scorecard */}
       {(hud.phase === GamePhase.Victory || hud.phase === GamePhase.Defeat) && (
         <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/75 p-4">
-          <div className="w-full max-w-lg bg-[#0e1219] border border-amber-500/40 rounded-xl shadow-2xl p-6 text-stone-100">
-            <div className="flex items-center justify-between border-b border-white/10 pb-4">
+          <div className="w-full max-w-lg bg-[#0e1219] border border-[#c8a45c]/60 rounded-xl shadow-2xl p-6 text-stone-100">
+            <div className="flex items-center justify-between border-b border-[#4a4031] pb-4">
               <div>
-                <h2 className="font-display text-2xl font-bold text-amber-200">
+                <h2 className="font-display text-2xl font-bold text-[#f2d68b]">
                   {hud.phase === GamePhase.Victory
                     ? 'Citadel Stands Victorious'
                     : `${currentLevel.name} Breached`}
@@ -492,7 +613,7 @@ export function IronhornViewport() {
                       key={s}
                       className={`w-6 h-6 ${
                         s <= starRating
-                          ? 'text-amber-400 fill-amber-400'
+                          ? 'text-[#d4af37] fill-[#d4af37]'
                           : 'text-stone-600'
                       }`}
                     />
@@ -502,34 +623,34 @@ export function IronhornViewport() {
             </div>
 
             <div className="grid grid-cols-2 gap-4 py-5 font-mono tabular-nums text-sm">
-              <div className="p-3 rounded-lg bg-[#141a24] border border-white/10">
+              <div className="p-3 rounded-lg bg-[#141922] border border-[#4a4031]">
                 <div className="font-sans text-[11px] text-stone-400">Citadel Lives Remaining</div>
                 <div className="text-lg font-bold text-stone-100 mt-0.5">
                   {hud.lives} / {hud.maxLives}
                 </div>
               </div>
-              <div className="p-3 rounded-lg bg-[#141a24] border border-white/10">
+              <div className="p-3 rounded-lg bg-[#141922] border border-[#4a4031]">
                 <div className="font-sans text-[11px] text-stone-400">Combo Kills / Triggers</div>
                 <div className="text-lg font-bold text-sky-300 mt-0.5">
                   {hud.comboKills} / {hud.totalComboTriggers}
                 </div>
               </div>
-              <div className="p-3 rounded-lg bg-[#141a24] border border-white/10">
+              <div className="p-3 rounded-lg bg-[#141922] border border-[#4a4031]">
                 <div className="font-sans text-[11px] text-stone-400">Overkill Waste %</div>
                 <div className="text-lg font-bold text-red-300 mt-0.5">{overkillWastePct}%</div>
               </div>
-              <div className="p-3 rounded-lg bg-[#141a24] border border-white/10">
+              <div className="p-3 rounded-lg bg-[#141922] border border-[#4a4031]">
                 <div className="font-sans text-[11px] text-stone-400">Early-Call Rush Gold</div>
-                <div className="text-lg font-bold text-amber-300 mt-0.5">
+                <div className="text-lg font-bold text-[#f2d68b] mt-0.5">
                   +{hud.earlyCallBonusEarned}G
                 </div>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-end gap-2.5 pt-3 border-t border-white/10">
+            <div className="flex flex-wrap items-center justify-end gap-2.5 pt-3 border-t border-[#4a4031]">
               <button
                 onClick={() => engineRef.current?.restartGame()}
-                className="flex items-center gap-2 px-3.5 py-2 text-xs font-semibold bg-white/10 hover:bg-white/15 text-stone-100 rounded-lg transition-colors cursor-pointer"
+                className="flex items-center gap-2 px-3.5 py-2 text-xs font-semibold bg-[#161b24] hover:bg-[#1f2633] border border-[#4a4031] text-stone-100 rounded-lg transition-colors cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 Instant Retry
@@ -540,7 +661,7 @@ export function IronhornViewport() {
                   className={`flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
                     nextLevel
                       ? 'bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 border border-sky-400/45'
-                      : 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+                      : 'bg-[#d4af37] hover:bg-[#e0be52] text-[#0d1016]'
                   }`}
                 >
                   <InfinityIcon className="w-4 h-4" />
@@ -550,7 +671,7 @@ export function IronhornViewport() {
               {hud.phase === GamePhase.Victory && nextLevel && (
                 <button
                   onClick={() => engineRef.current?.loadLevel(nextLevel.id)}
-                  className="flex items-center gap-2 px-4 py-2 text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-lg transition-colors cursor-pointer"
+                  className="flex items-center gap-2 px-4 py-2 text-xs font-bold bg-[#d4af37] hover:bg-[#e0be52] text-[#0d1016] rounded-lg transition-colors cursor-pointer"
                 >
                   Next Level: {nextLevel.name}
                   <ArrowRight className="w-4 h-4" />

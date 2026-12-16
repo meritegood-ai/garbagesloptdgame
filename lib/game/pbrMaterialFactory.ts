@@ -8,6 +8,7 @@ export interface PbrMaterialSet {
   slateRoof: THREE.MeshStandardMaterial;
   charredTimber: THREE.MeshStandardMaterial;
   orcIron: THREE.MeshStandardMaterial;
+  burnishedBrass: THREE.MeshStandardMaterial;
   invaderHide: THREE.MeshStandardMaterial;
   invaderArmor: THREE.MeshStandardMaterial;
   invaderLeather: THREE.MeshStandardMaterial;
@@ -121,45 +122,45 @@ export function getTolkienPbrMaterials(texSize: number, maxAnisotropy: number): 
   disposePbrCache();
   cachedKey = key;
 
-  // 1. Stratified Highland Granite / Slate Crags (roughness: 0.9, metalness: 0.05)
+  // 1. Stratified Highland / Dwarven Granite (rich faceted mineral & quartz contrast)
   const graniteMap = makeCanvasTexture(texSize, THREE.SRGBColorSpace, aniso, 6, 6, (ctx, s) => {
     const rand = seededRand(101);
     const scale = s / 512;
-    ctx.fillStyle = '#4e5459';
+    ctx.fillStyle = '#585f66';
     ctx.fillRect(0, 0, s, s);
 
     // Stratified mineral bands
     const bandStep = Math.max(3, Math.round(5 * scale));
     for (let y = 0; y < s; y += bandStep) {
-      const shade = 68 + Math.floor(rand() * 28);
-      const warm = rand() > 0.65 ? 4 : 0;
-      ctx.fillStyle = `rgb(${shade + warm}, ${shade + 3}, ${shade + 6})`;
+      const shade = 74 + Math.floor(rand() * 38);
+      const warm = rand() > 0.65 ? 5 : 0;
+      ctx.fillStyle = `rgb(${shade + warm}, ${shade + 4}, ${shade + 7})`;
       ctx.fillRect(0, y, s, bandStep + Math.floor(rand() * 3 * scale));
     }
 
-    // Crag fracture ledges & mineral pockets
+    // Crag fracture ledges & chiseled mineral pockets
     for (let i = 0; i < 380; i++) {
       const x = rand() * s;
       const y = rand() * s;
       const w = (10 + rand() * 34) * scale;
       const h = (3 + rand() * 8) * scale;
-      const v = 54 + Math.floor(rand() * 44);
-      ctx.fillStyle = `rgba(${v}, ${v + 2}, ${v + 4}, 0.34)`;
+      const v = rand() > 0.5 ? 104 + Math.floor(rand() * 36) : 48 + Math.floor(rand() * 32);
+      ctx.fillStyle = `rgba(${v}, ${v + 2}, ${v + 5}, 0.38)`;
       fillWrappedRect(ctx, s, x, y, w, h);
     }
 
-    // Highland lichen, moss & quartz flecks
+    // Highland lichen, moss, dark crevices & bright quartz flecks
     for (let i = 0; i < 420; i++) {
       const x = rand() * s;
       const y = rand() * s;
       const r = (1.5 + rand() * 6.5) * scale;
       const roll = rand();
-      if (roll > 0.78) {
+      if (roll > 0.8) {
         ctx.fillStyle = 'rgba(72, 86, 56, 0.28)'; // moss/lichen
-      } else if (roll > 0.62) {
-        ctx.fillStyle = 'rgba(148, 152, 150, 0.22)'; // quartz fleck
+      } else if (roll > 0.58) {
+        ctx.fillStyle = 'rgba(176, 182, 180, 0.28)'; // bright quartz fleck
       } else {
-        ctx.fillStyle = 'rgba(28, 32, 36, 0.26)'; // dark crevice
+        ctx.fillStyle = 'rgba(26, 30, 34, 0.3)'; // dark crevice
       }
       fillWrappedArc(ctx, s, x, y, r);
     }
@@ -170,12 +171,12 @@ export function getTolkienPbrMaterials(texSize: number, maxAnisotropy: number): 
     ctx.fillStyle = 'rgb(128,128,128)';
     ctx.fillRect(0, 0, s, s);
     for (let y = 0; y < s; y += Math.max(3, Math.round(6 * scale))) {
-      const v = 104 + Math.floor(rand() * 52);
+      const v = 96 + Math.floor(rand() * 64);
       ctx.fillStyle = `rgb(${v},${v},${v})`;
       ctx.fillRect(0, y, s, Math.max(2, Math.round(4 * scale)));
     }
-    for (let i = 0; i < 340; i++) {
-      const v = rand() > 0.35 ? 148 + Math.floor(rand() * 64) : 45 + Math.floor(rand() * 45);
+    for (let i = 0; i < 360; i++) {
+      const v = rand() > 0.35 ? 156 + Math.floor(rand() * 64) : 40 + Math.floor(rand() * 44);
       ctx.fillStyle = `rgb(${v},${v},${v})`;
       fillWrappedRect(ctx, s, rand() * s, rand() * s, (6 + rand() * 20) * scale, (2 + rand() * 6) * scale);
     }
@@ -183,10 +184,10 @@ export function getTolkienPbrMaterials(texSize: number, maxAnisotropy: number): 
   const graniteRough = makeCanvasTexture(texSize, THREE.LinearSRGBColorSpace, aniso, 6, 6, (ctx, s) => {
     const rand = seededRand(103);
     const scale = s / 512;
-    ctx.fillStyle = 'rgb(228,228,228)';
+    ctx.fillStyle = 'rgb(224,224,224)';
     ctx.fillRect(0, 0, s, s);
     for (let i = 0; i < 360; i++) {
-      const v = 204 + Math.floor(rand() * 44);
+      const v = rand() > 0.72 ? 174 + Math.floor(rand() * 34) : 212 + Math.floor(rand() * 38);
       ctx.fillStyle = `rgb(${v},${v},${v})`;
       fillWrappedRect(ctx, s, rand() * s, rand() * s, (6 + rand() * 18) * scale, (3 + rand() * 8) * scale);
     }
@@ -194,9 +195,9 @@ export function getTolkienPbrMaterials(texSize: number, maxAnisotropy: number): 
   const granite = new THREE.MeshStandardMaterial({
     map: graniteMap,
     bumpMap: graniteBump,
-    bumpScale: 0.05,
+    bumpScale: 0.055,
     roughnessMap: graniteRough,
-    roughness: 0.9,
+    roughness: 0.88,
     metalness: 0.05,
   });
 
@@ -385,19 +386,19 @@ export function getTolkienPbrMaterials(texSize: number, maxAnisotropy: number): 
     metalness: 0.04,
   });
 
-  // 4. Weathered Gondorian Ashlar Stone Masonry (mortar lines, moss stains, high roughness variation)
+  // 4. Dressed Elven/Gondorian Ashlar & Etched Frost-Stone Masonry (crisp mortar, bevels, chisel texture)
   const ashlarMap = makeCanvasTexture(texSize, THREE.SRGBColorSpace, aniso, 2, 2, (ctx, s) => {
     const rand = seededRand(301);
     const scale = s / 512;
-    // Mortar bed base
-    ctx.fillStyle = '#5e6368';
+    // Deep mortar bed base for strong block separation
+    ctx.fillStyle = '#484d52';
     ctx.fillRect(0, 0, s, s);
 
     const rows = 8;
     const cols = 4;
     const rowH = s / rows;
     const colW = s / cols;
-    const joint = Math.max(2, Math.round(3 * scale));
+    const joint = Math.max(2, Math.round(3.2 * scale));
 
     for (let r = 0; r < rows; r++) {
       const offset = (r % 2) * (colW * 0.5);
@@ -406,22 +407,27 @@ export function getTolkienPbrMaterials(texSize: number, maxAnisotropy: number): 
         const by = r * rowH + joint;
         const bw = colW - joint * 2;
         const bh = rowH - joint * 2;
-        const v = 154 + Math.floor(rand() * 28);
+        const v = 172 + Math.floor(rand() * 34);
         ctx.fillStyle = `rgb(${v}, ${v + 2}, ${v + 4})`;
         ctx.fillRect(bx, by, bw, bh);
 
-        // Subtle dressed-stone chisel speckles
-        for (let k = 0; k < 10; k++) {
-          const sv = v - 14 + Math.floor(rand() * 22);
-          ctx.fillStyle = `rgba(${sv}, ${sv + 1}, ${sv + 3}, 0.35)`;
-          ctx.fillRect(bx + rand() * bw * 0.85, by + rand() * bh * 0.85, 6 * scale, 3 * scale);
+        // Dressed stone top/left bevel highlight for crisp carved relief
+        ctx.fillStyle = 'rgba(232, 236, 240, 0.36)';
+        ctx.fillRect(bx, by, bw, Math.max(1.5, 2.5 * scale));
+        ctx.fillRect(bx, by, Math.max(1.5, 2.5 * scale), bh);
+
+        // Dressed-stone chisel speckles & etched mineral grain
+        for (let k = 0; k < 12; k++) {
+          const sv = v - 20 + Math.floor(rand() * 30);
+          ctx.fillStyle = `rgba(${sv}, ${sv + 1}, ${sv + 3}, 0.42)`;
+          ctx.fillRect(bx + rand() * bw * 0.85, by + rand() * bh * 0.85, (5 + rand() * 4) * scale, (2 + rand() * 2) * scale);
         }
       }
     }
 
     // Rain-wash streaks
     for (let i = 0; i < 36; i++) {
-      ctx.fillStyle = 'rgba(48, 54, 60, 0.16)';
+      ctx.fillStyle = 'rgba(42, 48, 54, 0.18)';
       fillWrappedRect(ctx, s, rand() * s, 0, (2 + rand() * 5) * scale, s);
     }
 
@@ -430,60 +436,66 @@ export function getTolkienPbrMaterials(texSize: number, maxAnisotropy: number): 
       const x = rand() * s;
       const y = Math.floor(rand() * rows) * rowH + (rand() - 0.5) * 8 * scale;
       const r = (4 + rand() * 11) * scale;
-      ctx.fillStyle = 'rgba(66, 82, 52, 0.34)';
+      ctx.fillStyle = 'rgba(66, 82, 52, 0.3)';
       fillWrappedArc(ctx, s, x, y, r);
     }
   });
   const ashlarBump = makeCanvasTexture(texSize, THREE.LinearSRGBColorSpace, aniso, 2, 2, (ctx, s) => {
     const rand = seededRand(302);
     const scale = s / 512;
-    ctx.fillStyle = 'rgb(52,52,52)';
+    ctx.fillStyle = 'rgb(38,38,38)';
     ctx.fillRect(0, 0, s, s);
     const rows = 8;
     const cols = 4;
     const rowH = s / rows;
     const colW = s / cols;
-    const joint = Math.max(2, Math.round(3 * scale));
+    const joint = Math.max(2, Math.round(3.2 * scale));
     for (let r = 0; r < rows; r++) {
       const offset = (r % 2) * (colW * 0.5);
       for (let c = -1; c <= cols; c++) {
-        const v = 178 + Math.floor(rand() * 34);
+        const bx = c * colW + offset + joint;
+        const by = r * rowH + joint;
+        const bw = colW - joint * 2;
+        const bh = rowH - joint * 2;
+        const v = 180 + Math.floor(rand() * 42);
         ctx.fillStyle = `rgb(${v},${v},${v})`;
-        ctx.fillRect(c * colW + offset + joint, r * rowH + joint, colW - joint * 2, rowH - joint * 2);
+        ctx.fillRect(bx, by, bw, bh);
+        ctx.fillStyle = 'rgb(236,236,236)';
+        ctx.fillRect(bx, by, bw, Math.max(1.5, 2.2 * scale));
       }
     }
   });
   const ashlarRough = makeCanvasTexture(texSize, THREE.LinearSRGBColorSpace, aniso, 2, 2, (ctx, s) => {
     const rand = seededRand(303);
     const scale = s / 512;
-    ctx.fillStyle = 'rgb(242,242,242)';
+    ctx.fillStyle = 'rgb(244,244,244)';
     ctx.fillRect(0, 0, s, s);
     const rows = 8;
     const cols = 4;
     const rowH = s / rows;
     const colW = s / cols;
-    const joint = Math.max(2, Math.round(3 * scale));
+    const joint = Math.max(2, Math.round(3.2 * scale));
     for (let r = 0; r < rows; r++) {
       const offset = (r % 2) * (colW * 0.5);
       for (let c = -1; c <= cols; c++) {
-        const v = 166 + Math.floor(rand() * 54);
+        const v = 152 + Math.floor(rand() * 58);
         ctx.fillStyle = `rgb(${v},${v},${v})`;
         ctx.fillRect(c * colW + offset + joint, r * rowH + joint, colW - joint * 2, rowH - joint * 2);
       }
     }
     // High-roughness weathered patches
     for (let i = 0; i < 120; i++) {
-      const v = 220 + Math.floor(rand() * 32);
-      ctx.fillStyle = `rgba(${v},${v},${v},0.48)`;
+      const v = 218 + Math.floor(rand() * 34);
+      ctx.fillStyle = `rgba(${v},${v},${v},0.46)`;
       fillWrappedArc(ctx, s, rand() * s, rand() * s, (5 + rand() * 14) * scale);
     }
   });
   const ashlar = new THREE.MeshStandardMaterial({
     map: ashlarMap,
     bumpMap: ashlarBump,
-    bumpScale: 0.045,
+    bumpScale: 0.052,
     roughnessMap: ashlarRough,
-    roughness: 0.84,
+    roughness: 0.82,
     metalness: 0.06,
   });
 
@@ -504,32 +516,36 @@ export function getTolkienPbrMaterials(texSize: number, maxAnisotropy: number): 
       for (let c = -1; c <= cols; c++) {
         const sx = c * colW + offset;
         const sy = r * rowH;
-        const delta = Math.floor(rand() * 16) - 8;
-        // Neutral muted charcoal-slate around #343b42 (R=52, G=59, B=66) — strictly zero royal blue
-        const rr = 50 + delta;
-        const gg = 56 + delta;
-        const bb = 62 + delta;
+        const delta = Math.floor(rand() * 22) - 10;
+        // Neutral muted charcoal-slate around #343b42 — strictly zero royal blue
+        const rr = 54 + delta;
+        const gg = 60 + delta;
+        const bb = 66 + delta;
         ctx.fillStyle = `rgb(${rr}, ${gg}, ${bb})`;
         ctx.fillRect(sx + 1, sy, colW - 2, rowH - 2);
 
-        // Subtle overlap shadow along lower shingle lip
-        ctx.fillStyle = 'rgba(20, 23, 26, 0.55)';
+        // Subtle mineral bevel edge along upper shingle lip
+        ctx.fillStyle = 'rgba(92, 98, 104, 0.36)';
+        ctx.fillRect(sx + 1, sy, colW - 2, Math.max(1.5, 2 * scale));
+
+        // Crisp overlap shadow along lower shingle lip
+        ctx.fillStyle = 'rgba(16, 19, 22, 0.65)';
         ctx.fillRect(sx, sy + rowH - Math.max(2, Math.round(3 * scale)), colW, Math.max(2, Math.round(3 * scale)));
       }
     }
 
     // Subtle weathered mineral dust & moss specks
-    for (let i = 0; i < 140; i++) {
+    for (let i = 0; i < 160; i++) {
       const x = rand() * s;
       const y = rand() * s;
-      ctx.fillStyle = rand() > 0.65 ? 'rgba(68, 78, 56, 0.25)' : 'rgba(78, 82, 86, 0.18)';
+      ctx.fillStyle = rand() > 0.65 ? 'rgba(68, 78, 56, 0.25)' : 'rgba(96, 100, 104, 0.24)';
       fillWrappedArc(ctx, s, x, y, (1.5 + rand() * 4) * scale);
     }
   });
   const slateBump = makeCanvasTexture(texSize, THREE.LinearSRGBColorSpace, aniso, 3, 3, (ctx, s) => {
     const rand = seededRand(352);
     const scale = s / 512;
-    ctx.fillStyle = 'rgb(70,70,70)';
+    ctx.fillStyle = 'rgb(62,62,62)';
     ctx.fillRect(0, 0, s, s);
     const rows = 10;
     const cols = 6;
@@ -541,11 +557,11 @@ export function getTolkienPbrMaterials(texSize: number, maxAnisotropy: number): 
         const sx = c * colW + offset;
         const sy = r * rowH;
         const grad = ctx.createLinearGradient(0, sy, 0, sy + rowH);
-        const topV = 115 + Math.floor(rand() * 20);
-        const botV = 195 + Math.floor(rand() * 25);
+        const topV = 106 + Math.floor(rand() * 24);
+        const botV = 204 + Math.floor(rand() * 28);
         grad.addColorStop(0, `rgb(${topV},${topV},${topV})`);
         grad.addColorStop(0.88, `rgb(${botV},${botV},${botV})`);
-        grad.addColorStop(1, 'rgb(42,42,42)');
+        grad.addColorStop(1, 'rgb(32,32,32)');
         ctx.fillStyle = grad;
         ctx.fillRect(sx + Math.max(1, Math.round(1.5 * scale)), sy, colW - Math.max(2, Math.round(3 * scale)), rowH);
       }
@@ -554,10 +570,10 @@ export function getTolkienPbrMaterials(texSize: number, maxAnisotropy: number): 
   const slateRough = makeCanvasTexture(texSize, THREE.LinearSRGBColorSpace, aniso, 3, 3, (ctx, s) => {
     const rand = seededRand(353);
     const scale = s / 512;
-    ctx.fillStyle = 'rgb(206,206,206)';
+    ctx.fillStyle = 'rgb(198,198,198)';
     ctx.fillRect(0, 0, s, s);
     for (let i = 0; i < 240; i++) {
-      const v = 186 + Math.floor(rand() * 52);
+      const v = 160 + Math.floor(rand() * 76);
       ctx.fillStyle = `rgb(${v},${v},${v})`;
       fillWrappedRect(ctx, s, rand() * s, rand() * s, (8 + rand() * 22) * scale, (3 + rand() * 8) * scale);
     }
@@ -565,31 +581,34 @@ export function getTolkienPbrMaterials(texSize: number, maxAnisotropy: number): 
   const slateRoof = new THREE.MeshStandardMaterial({
     map: slateMap,
     bumpMap: slateBump,
-    bumpScale: 0.045,
+    bumpScale: 0.052,
     roughnessMap: slateRough,
-    roughness: 0.8,
+    roughness: 0.78,
     metalness: 0.08,
   });
 
-  // 6. Rough-Hewn Dark Oak Timber (wood grain, knots, warm dark umber #3b2d22)
+  // 6. Rough-Hewn Dark Banded Ironwood & Oak Timber (crisp grain, knots, warm dark umber #3b2d22)
   const timberMap = makeCanvasTexture(texSize, THREE.SRGBColorSpace, aniso, 1, 2, (ctx, s) => {
     const rand = seededRand(501);
     const scale = s / 512;
-    ctx.fillStyle = '#3b2d22';
+    ctx.fillStyle = '#403024';
     ctx.fillRect(0, 0, s, s);
 
-    // Longitudinal oak grain fibers
+    // Longitudinal oak/ironwood grain fibers with stronger highlight/furrow separation
     const step = Math.max(2, Math.round(3 * scale));
     for (let x = 0; x < s; x += step) {
-      const v = 38 + Math.floor(rand() * 26);
-      ctx.fillStyle = `rgb(${v + 16}, ${v + 5}, ${v - 5})`;
+      const v = rand() > 0.3 ? 42 + Math.floor(rand() * 34) : 22 + Math.floor(rand() * 18);
+      ctx.fillStyle = `rgb(${v + 18}, ${v + 6}, ${v - 5})`;
       ctx.fillRect(x, 0, step, s);
     }
 
-    // Dark plank/beam grooves
+    // Dark plank/beam grooves with chamfer highlight
     for (let p = 1; p < 4; p++) {
-      ctx.fillStyle = 'rgba(22, 16, 11, 0.72)';
-      ctx.fillRect((s / 4) * p - scale, 0, Math.max(2, Math.round(2 * scale)), s);
+      const px = (s / 4) * p;
+      ctx.fillStyle = 'rgba(20, 14, 9, 0.78)';
+      ctx.fillRect(px - scale, 0, Math.max(2, Math.round(2.4 * scale)), s);
+      ctx.fillStyle = 'rgba(104, 78, 56, 0.35)';
+      ctx.fillRect(px + scale * 1.4, 0, Math.max(1, scale), s);
     }
 
     // Organic wood knots
@@ -597,10 +616,10 @@ export function getTolkienPbrMaterials(texSize: number, maxAnisotropy: number): 
       const kx = rand() * s;
       const ky = rand() * s;
       const kr = (4 + rand() * 7) * scale;
-      ctx.fillStyle = 'rgba(28, 20, 14, 0.72)';
-      fillWrappedArc(ctx, s, kx, ky, kr);
-      ctx.fillStyle = 'rgba(72, 54, 40, 0.35)';
+      ctx.fillStyle = 'rgba(84, 62, 44, 0.42)';
       fillWrappedArc(ctx, s, kx, ky, kr * 1.45);
+      ctx.fillStyle = 'rgba(24, 16, 11, 0.78)';
+      fillWrappedArc(ctx, s, kx, ky, kr);
     }
   });
   const timberBump = makeCanvasTexture(texSize, THREE.LinearSRGBColorSpace, aniso, 1, 2, (ctx, s) => {
@@ -610,23 +629,23 @@ export function getTolkienPbrMaterials(texSize: number, maxAnisotropy: number): 
     ctx.fillRect(0, 0, s, s);
     const step = Math.max(2, Math.round(3 * scale));
     for (let x = 0; x < s; x += step) {
-      const v = 92 + Math.floor(rand() * 76);
+      const v = 74 + Math.floor(rand() * 124);
       ctx.fillStyle = `rgb(${v},${v},${v})`;
       ctx.fillRect(x, 0, step, s);
     }
     for (let k = 0; k < 14; k++) {
-      ctx.fillStyle = 'rgb(64,64,64)';
+      ctx.fillStyle = 'rgb(52,52,52)';
       fillWrappedArc(ctx, s, rand() * s, rand() * s, (4 + rand() * 6) * scale);
     }
   });
   const timberRough = makeCanvasTexture(texSize, THREE.LinearSRGBColorSpace, aniso, 1, 2, (ctx, s) => {
     const rand = seededRand(503);
     const scale = s / 512;
-    ctx.fillStyle = 'rgb(224,224,224)';
+    ctx.fillStyle = 'rgb(218,218,218)';
     ctx.fillRect(0, 0, s, s);
     const step = Math.max(2, Math.round(4 * scale));
     for (let x = 0; x < s; x += step) {
-      const v = 200 + Math.floor(rand() * 44);
+      const v = 178 + Math.floor(rand() * 66);
       ctx.fillStyle = `rgb(${v},${v},${v})`;
       ctx.fillRect(x, 0, step, s);
     }
@@ -634,17 +653,17 @@ export function getTolkienPbrMaterials(texSize: number, maxAnisotropy: number): 
   const charredTimber = new THREE.MeshStandardMaterial({
     map: timberMap,
     bumpMap: timberBump,
-    bumpScale: 0.04,
+    bumpScale: 0.048,
     roughnessMap: timberRough,
-    roughness: 0.88,
-    metalness: 0.04,
+    roughness: 0.86,
+    metalness: 0.05,
   });
 
-  // 7. Blackened, Pitted Orc-Forged Iron (metalness: 0.72, roughness: 0.52, rust/pitting)
+  // 7. Wrought & Pitted Orc-Forged Iron (metalness: 0.72, roughness: 0.48, brushed highlights & rust)
   const ironMap = makeCanvasTexture(texSize, THREE.SRGBColorSpace, aniso, 2, 2, (ctx, s) => {
     const rand = seededRand(401);
     const scale = s / 512;
-    ctx.fillStyle = '#26292c';
+    ctx.fillStyle = '#3a3f45';
     ctx.fillRect(0, 0, s, s);
 
     // Hammered anvil dimples & slag pitting
@@ -654,20 +673,20 @@ export function getTolkienPbrMaterials(texSize: number, maxAnisotropy: number): 
       const r = (2 + rand() * 7) * scale;
       const roll = rand();
       if (roll > 0.84) {
-        ctx.fillStyle = 'rgba(104, 56, 34, 0.42)'; // oxidized rust pocket
-      } else if (roll > 0.55) {
-        const v = 46 + Math.floor(rand() * 26);
-        ctx.fillStyle = `rgb(${v}, ${v + 2}, ${v + 4})`; // brushed iron facet
+        ctx.fillStyle = 'rgba(122, 66, 38, 0.4)'; // oxidized rust pocket
+      } else if (roll > 0.5) {
+        const v = 74 + Math.floor(rand() * 34);
+        ctx.fillStyle = `rgb(${v}, ${v + 2}, ${v + 5})`; // brushed iron facet
       } else {
-        const v = 22 + Math.floor(rand() * 18);
+        const v = 30 + Math.floor(rand() * 18);
         ctx.fillStyle = `rgb(${v}, ${v + 1}, ${v + 3})`; // blackened pit
       }
       fillWrappedArc(ctx, s, x, y, r);
     }
 
-    // Fine forged scratches
-    for (let i = 0; i < 70; i++) {
-      ctx.fillStyle = 'rgba(78, 82, 88, 0.25)';
+    // Fine forged edge scratches
+    for (let i = 0; i < 85; i++) {
+      ctx.fillStyle = 'rgba(150, 158, 168, 0.38)';
       fillWrappedRect(ctx, s, rand() * s, rand() * s, (12 + rand() * 28) * scale, Math.max(1, scale));
     }
   });
@@ -677,7 +696,7 @@ export function getTolkienPbrMaterials(texSize: number, maxAnisotropy: number): 
     ctx.fillStyle = 'rgb(142,142,142)';
     ctx.fillRect(0, 0, s, s);
     for (let i = 0; i < 260; i++) {
-      const v = rand() > 0.45 ? 168 + Math.floor(rand() * 44) : 52 + Math.floor(rand() * 46);
+      const v = rand() > 0.45 ? 172 + Math.floor(rand() * 48) : 48 + Math.floor(rand() * 46);
       ctx.fillStyle = `rgb(${v},${v},${v})`;
       fillWrappedArc(ctx, s, rand() * s, rand() * s, (2 + rand() * 6.5) * scale);
     }
@@ -685,11 +704,11 @@ export function getTolkienPbrMaterials(texSize: number, maxAnisotropy: number): 
   const ironRough = makeCanvasTexture(texSize, THREE.LinearSRGBColorSpace, aniso, 2, 2, (ctx, s) => {
     const rand = seededRand(403);
     const scale = s / 512;
-    ctx.fillStyle = 'rgb(134,134,134)';
+    ctx.fillStyle = 'rgb(146,146,146)';
     ctx.fillRect(0, 0, s, s);
     for (let i = 0; i < 260; i++) {
-      // Rust/pitting is rougher (210-245), hammered ridges are smoother (105-150)
-      const v = rand() > 0.72 ? 205 + Math.floor(rand() * 42) : 108 + Math.floor(rand() * 46);
+      // Rust/pitting is rougher (205-242), hammered ridges are smoother (108-152)
+      const v = rand() > 0.72 ? 205 + Math.floor(rand() * 38) : 108 + Math.floor(rand() * 44);
       ctx.fillStyle = `rgb(${v},${v},${v})`;
       fillWrappedArc(ctx, s, rand() * s, rand() * s, (2.5 + rand() * 7) * scale);
     }
@@ -697,10 +716,91 @@ export function getTolkienPbrMaterials(texSize: number, maxAnisotropy: number): 
   const orcIron = new THREE.MeshStandardMaterial({
     map: ironMap,
     bumpMap: ironBump,
-    bumpScale: 0.036,
+    bumpScale: 0.042,
     roughnessMap: ironRough,
-    roughness: 0.52,
+    roughness: 0.48,
     metalness: 0.72,
+  });
+
+  // 7b. Burnished Brass Trim & Tower Fittings (#b8964e, metalness: 0.78, roughness: 0.36)
+  const brassMap = makeCanvasTexture(texSize, THREE.SRGBColorSpace, aniso, 2, 2, (ctx, s) => {
+    const rand = seededRand(451);
+    const scale = s / 512;
+    ctx.fillStyle = '#b8964e';
+    ctx.fillRect(0, 0, s, s);
+
+    // Subtle directional brushed grain
+    const step = Math.max(2, Math.round(3 * scale));
+    for (let y = 0; y < s; y += step) {
+      const delta = Math.floor(rand() * 24) - 12;
+      ctx.fillStyle = `rgb(${184 + delta}, ${150 + delta}, ${78 + Math.floor(delta * 0.6)})`;
+      ctx.fillRect(0, y, s, step);
+    }
+
+    // Hammered artisan facets & warm aged patina crevices
+    for (let i = 0; i < 220; i++) {
+      const x = rand() * s;
+      const y = rand() * s;
+      const r = (3 + rand() * 9) * scale;
+      const roll = rand();
+      if (roll > 0.78) {
+        ctx.fillStyle = 'rgba(222, 190, 114, 0.36)'; // burnished crest
+      } else if (roll < 0.22) {
+        ctx.fillStyle = 'rgba(84, 66, 32, 0.32)'; // aged bronze tarnish
+      } else {
+        ctx.fillStyle = 'rgba(164, 130, 62, 0.26)';
+      }
+      fillWrappedArc(ctx, s, x, y, r);
+    }
+
+    // Crisp polished edge-wear streaks
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 75; i++) {
+      const x1 = rand() * s;
+      const y1 = rand() * s;
+      const angle = (rand() - 0.5) * 0.45;
+      const len = (14 + rand() * 34) * scale;
+      ctx.lineWidth = Math.max(1, 1.3 * scale);
+      ctx.strokeStyle = 'rgba(238, 212, 146, 0.42)';
+      strokeWrappedLine(ctx, s, x1, y1, x1 + Math.cos(angle) * len, y1 + Math.sin(angle) * len);
+    }
+  });
+  const brassBump = makeCanvasTexture(texSize, THREE.LinearSRGBColorSpace, aniso, 2, 2, (ctx, s) => {
+    const rand = seededRand(452);
+    const scale = s / 512;
+    ctx.fillStyle = 'rgb(134,134,134)';
+    ctx.fillRect(0, 0, s, s);
+    const step = Math.max(2, Math.round(3 * scale));
+    for (let y = 0; y < s; y += step) {
+      const v = 114 + Math.floor(rand() * 44);
+      ctx.fillStyle = `rgb(${v},${v},${v})`;
+      ctx.fillRect(0, y, s, step);
+    }
+    for (let i = 0; i < 180; i++) {
+      const v = rand() > 0.45 ? 160 + Math.floor(rand() * 36) : 84 + Math.floor(rand() * 32);
+      ctx.fillStyle = `rgb(${v},${v},${v})`;
+      fillWrappedArc(ctx, s, rand() * s, rand() * s, (2.5 + rand() * 7) * scale);
+    }
+  });
+  const brassRough = makeCanvasTexture(texSize, THREE.LinearSRGBColorSpace, aniso, 2, 2, (ctx, s) => {
+    const rand = seededRand(453);
+    const scale = s / 512;
+    ctx.fillStyle = 'rgb(168,168,168)';
+    ctx.fillRect(0, 0, s, s);
+    for (let i = 0; i < 220; i++) {
+      const v = rand() > 0.76 ? 210 + Math.floor(rand() * 34) : 122 + Math.floor(rand() * 48);
+      ctx.fillStyle = `rgb(${v},${v},${v})`;
+      fillWrappedArc(ctx, s, rand() * s, rand() * s, (3 + rand() * 8) * scale);
+    }
+  });
+  const burnishedBrass = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: brassMap,
+    bumpMap: brassBump,
+    bumpScale: 0.028,
+    roughnessMap: brassRough,
+    roughness: 0.36,
+    metalness: 0.78,
   });
 
   // 8. Invader Hide: Mottled ash-olive / sickly slate Goblin & scarred umber/charcoal Orc skin
@@ -814,40 +914,40 @@ export function getTolkienPbrMaterials(texSize: number, maxAnisotropy: number): 
     vertexColors: false,
   });
 
-  // 9. Invader Armor: Pitted, blackened Orc-forged iron armor & rusted weapon blades
+  // 9. Invader Armor: Burnished gunmetal/steel (#6e7682-#8b939f) with crisp edge-wear highlights
   const invaderArmorMap = makeCanvasTexture(texSize, THREE.SRGBColorSpace, aniso, 1, 1, (ctx, s) => {
     const rand = seededRand(701);
     const scale = s / 512;
-    ctx.fillStyle = '#34383e';
+    ctx.fillStyle = '#7a828e';
     ctx.fillRect(0, 0, s, s);
 
-    // Hammered anvil dimples, slag pits & oxidized rust pockets
+    // Hammered gunmetal facets, steel sheen & subtle weathered tarnish pockets
     for (let i = 0; i < 320; i++) {
       const x = rand() * s;
       const y = rand() * s;
       const r = (2 + rand() * 8) * scale;
       const roll = rand();
-      if (roll > 0.78) {
-        ctx.fillStyle = 'rgba(128, 62, 32, 0.46)'; // oxidized rust pocket
-      } else if (roll > 0.5) {
-        const v = 64 + Math.floor(rand() * 28);
-        ctx.fillStyle = `rgb(${v}, ${v + 2}, ${v + 5})`; // brushed iron facet
+      if (roll > 0.84) {
+        ctx.fillStyle = 'rgba(138, 86, 54, 0.30)'; // subtle bronze-rust tarnish
+      } else if (roll > 0.44) {
+        const v = 122 + Math.floor(rand() * 34);
+        ctx.fillStyle = `rgb(${v}, ${v + 6}, ${v + 14})`; // burnished steel facet (#7a8088 - #9ca4ae)
       } else {
-        const v = 24 + Math.floor(rand() * 20);
-        ctx.fillStyle = `rgb(${v}, ${v + 1}, ${v + 3})`; // blackened slag pit
+        const v = 88 + Math.floor(rand() * 24);
+        ctx.fillStyle = `rgb(${v}, ${v + 5}, ${v + 12})`; // hammered gunmetal recess
       }
       fillWrappedArc(ctx, s, x, y, r);
     }
 
-    // Rust wash streaks
+    // Subtle forged plate bevel bands & patina washes
     for (let i = 0; i < 36; i++) {
-      ctx.fillStyle = 'rgba(104, 48, 26, 0.32)';
+      ctx.fillStyle = 'rgba(104, 112, 122, 0.24)';
       fillWrappedRect(ctx, s, rand() * s, rand() * s, (6 + rand() * 18) * scale, (14 + rand() * 34) * scale);
     }
 
-    // Hammered scratches & weapon-blade grind marks
+    // Crisp edge-wear highlights & weapon-blade grind marks
     ctx.lineCap = 'round';
-    for (let i = 0; i < 110; i++) {
+    for (let i = 0; i < 120; i++) {
       const x1 = rand() * s;
       const y1 = rand() * s;
       const angle = (rand() - 0.5) * Math.PI * 0.9;
@@ -855,12 +955,12 @@ export function getTolkienPbrMaterials(texSize: number, maxAnisotropy: number): 
       const x2 = x1 + Math.cos(angle) * len;
       const y2 = y1 + Math.sin(angle) * len;
 
-      ctx.lineWidth = Math.max(1, 1.5 * scale);
-      ctx.strokeStyle = 'rgba(18, 20, 22, 0.45)';
+      ctx.lineWidth = Math.max(1, 1.4 * scale);
+      ctx.strokeStyle = 'rgba(66, 72, 80, 0.34)';
       strokeWrappedLine(ctx, s, x1, y1 + scale, x2, y2 + scale);
 
-      ctx.lineWidth = Math.max(1, 1.2 * scale);
-      ctx.strokeStyle = 'rgba(148, 156, 166, 0.38)';
+      ctx.lineWidth = Math.max(1, 1.3 * scale);
+      ctx.strokeStyle = 'rgba(208, 216, 228, 0.52)';
       strokeWrappedLine(ctx, s, x1, y1, x2, y2);
     }
   });
@@ -870,12 +970,12 @@ export function getTolkienPbrMaterials(texSize: number, maxAnisotropy: number): 
     ctx.fillStyle = 'rgb(138,138,138)';
     ctx.fillRect(0, 0, s, s);
     for (let i = 0; i < 300; i++) {
-      const v = rand() > 0.45 ? 168 + Math.floor(rand() * 44) : 46 + Math.floor(rand() * 46);
+      const v = rand() > 0.45 ? 168 + Math.floor(rand() * 44) : 64 + Math.floor(rand() * 46);
       ctx.fillStyle = `rgb(${v},${v},${v})`;
       fillWrappedArc(ctx, s, rand() * s, rand() * s, (2 + rand() * 7) * scale);
     }
     ctx.lineCap = 'round';
-    for (let i = 0; i < 110; i++) {
+    for (let i = 0; i < 120; i++) {
       const x1 = rand() * s;
       const y1 = rand() * s;
       const angle = (rand() - 0.5) * Math.PI * 0.9;
@@ -884,34 +984,34 @@ export function getTolkienPbrMaterials(texSize: number, maxAnisotropy: number): 
       const y2 = y1 + Math.sin(angle) * len;
 
       ctx.lineWidth = Math.max(1, 1.6 * scale);
-      ctx.strokeStyle = 'rgb(184,184,184)';
+      ctx.strokeStyle = 'rgb(196,196,196)';
       strokeWrappedLine(ctx, s, x1, y1 + scale, x2, y2 + scale);
 
       ctx.lineWidth = Math.max(1, 1.2 * scale);
-      ctx.strokeStyle = 'rgb(54,54,54)';
+      ctx.strokeStyle = 'rgb(64,64,64)';
       strokeWrappedLine(ctx, s, x1, y1, x2, y2);
     }
   });
   const invaderArmorRough = makeCanvasTexture(texSize, THREE.LinearSRGBColorSpace, aniso, 1, 1, (ctx, s) => {
     const rand = seededRand(703);
     const scale = s / 512;
-    ctx.fillStyle = 'rgb(122,122,122)';
+    ctx.fillStyle = 'rgb(186,186,186)';
     ctx.fillRect(0, 0, s, s);
     for (let i = 0; i < 280; i++) {
-      // Rust pockets are rough (208-246), hammered iron ridges smoother (105-146)
-      const v = rand() > 0.72 ? 208 + Math.floor(rand() * 38) : 105 + Math.floor(rand() * 42);
+      // Tarnish pockets are rougher (226-250), burnished steel facets smoother (148-188)
+      const v = rand() > 0.78 ? 226 + Math.floor(rand() * 24) : 148 + Math.floor(rand() * 40);
       ctx.fillStyle = `rgb(${v},${v},${v})`;
       fillWrappedArc(ctx, s, rand() * s, rand() * s, (2.5 + rand() * 7.5) * scale);
     }
     ctx.lineCap = 'round';
-    for (let i = 0; i < 110; i++) {
+    for (let i = 0; i < 120; i++) {
       const x1 = rand() * s;
       const y1 = rand() * s;
       const angle = (rand() - 0.5) * Math.PI * 0.9;
       const len = (14 + rand() * 42) * scale;
-      ctx.lineWidth = Math.max(1, 1.4 * scale);
-      const v = 66 + Math.floor(rand() * 30);
-      ctx.strokeStyle = `rgb(${v},${v},${v})`; // burnished scratch glint
+      ctx.lineWidth = Math.max(1, 1.5 * scale);
+      const v = 96 + Math.floor(rand() * 34);
+      ctx.strokeStyle = `rgb(${v},${v},${v})`; // bright edge-wear specular glint
       strokeWrappedLine(ctx, s, x1, y1, x1 + Math.cos(angle) * len, y1 + Math.sin(angle) * len);
     }
   });
@@ -921,8 +1021,8 @@ export function getTolkienPbrMaterials(texSize: number, maxAnisotropy: number): 
     bumpMap: invaderArmorBump,
     bumpScale: 0.04,
     roughnessMap: invaderArmorRough,
-    roughness: 0.45,
-    metalness: 0.78,
+    roughness: 0.42,
+    metalness: 0.72,
     vertexColors: false,
   });
 
@@ -1049,6 +1149,7 @@ export function getTolkienPbrMaterials(texSize: number, maxAnisotropy: number): 
     slateRoof,
     charredTimber,
     orcIron,
+    burnishedBrass,
     invaderHide,
     invaderArmor,
     invaderLeather,
@@ -1065,6 +1166,7 @@ export function disposePbrCache(): void {
     cachedSet.slateRoof.dispose();
     cachedSet.charredTimber.dispose();
     cachedSet.orcIron.dispose();
+    cachedSet.burnishedBrass.dispose();
     cachedSet.invaderHide.dispose();
     cachedSet.invaderArmor.dispose();
     cachedSet.invaderLeather.dispose();

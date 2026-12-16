@@ -396,3 +396,25 @@ export interface GameHudSnapshot {
   soundMuted: boolean;
   bannerMessage: string | null;
 }
+
+export interface TelemetryCheckpoint {
+  wave: number;
+  fps: number;
+  frameTimeMs: number;
+  calls: number;
+  triangles: number;
+  geometries: number;
+  textures: number;
+  lives: number;
+  gold: number;
+  occupiedPads: number;
+  totalPads: number;
+  padFillPct: number;
+  overkillPct: number;
+  comboKills: number;
+  comboTriggers: number;
+  activeEnemies: number;
+  towerCount: number;
+  maxFrameTimeMs?: number;
+  minFps?: number;
+}

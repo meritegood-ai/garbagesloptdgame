@@ -1,21 +1,58 @@
 'use client';
 
-import React from 'react';
-import { BarChart3, X } from 'lucide-react';
+import React, { useState } from 'react';
+import { BarChart3, Check, Copy, X } from 'lucide-react';
 import { GameHudSnapshot } from '@/lib/game/types';
 
 interface TelemetryOverlayProps {
   hud: GameHudSnapshot;
   onClose: () => void;
+  onCopyJson?: () => string;
 }
 
-export function TelemetryOverlay({ hud, onClose }: TelemetryOverlayProps) {
+export function TelemetryOverlay({ hud, onClose, onCopyJson }: TelemetryOverlayProps) {
+  const [copied, setCopied] = useState(false);
   const globalRaw = hud.totalDamageDealt + hud.totalOverkillDamage;
   const globalOverkillPct =
     globalRaw > 0 ? ((hud.totalOverkillDamage / globalRaw) * 100).toFixed(1) : '0.0';
 
+  const handleCopyJson = async () => {
+    if (!onCopyJson) return;
+    const json = onCopyJson();
+    let ok = false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(json);
+        ok = true;
+      }
+    } catch {
+      ok = false;
+    }
+    if (!ok && typeof document !== 'undefined') {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = json;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch {
+        ok = false;
+      }
+    }
+    if (ok) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    }
+  };
+
   return (
-    <div className="fixed top-16 right-4 z-30 w-[560px] max-w-[94vw] bg-[#0e1219]/96 border border-white/15 rounded-lg shadow-2xl text-stone-100 overflow-hidden">
+    <div
+      id="balance-telemetry-overlay"
+      className="fixed top-16 right-4 z-30 w-[560px] max-w-[94vw] bg-[#0e1219]/96 border border-white/15 rounded-lg shadow-2xl text-stone-100 overflow-hidden"
+    >
       <div className="flex items-center justify-between px-4 py-2.5 border-b border-white/10 bg-[#141a24]">
         <div className="flex items-center gap-2">
           <BarChart3 className="w-4 h-4 text-amber-400" />
@@ -23,13 +60,34 @@ export function TelemetryOverlay({ hud, onClose }: TelemetryOverlayProps) {
             Balance Telemetry Overlay (F1)
           </h2>
         </div>
-        <button
-          onClick={onClose}
-          className="p-1 text-stone-400 hover:text-white transition-colors"
-          aria-label="Close telemetry"
-        >
-          <X className="w-4 h-4" />
-        </button>
+        <div className="flex items-center gap-1.5">
+          {onCopyJson && (
+            <button
+              onClick={handleCopyJson}
+              className="flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium bg-[#1d2432] hover:bg-[#283246] border border-[#4a4031] text-amber-200 transition-colors cursor-pointer"
+              title="Copy F1 Telemetry JSON"
+            >
+              {copied ? (
+                <>
+                  <Check className="w-3 h-3 text-emerald-400" />
+                  <span className="text-emerald-300">Copied</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3 h-3 text-amber-300" />
+                  <span>Copy JSON</span>
+                </>
+              )}
+            </button>
+          )}
+          <button
+            onClick={onClose}
+            className="p-1 text-stone-400 hover:text-white transition-colors"
+            aria-label="Close telemetry"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
       </div>
 
       {/* Economy & Combat Summary Strip */}

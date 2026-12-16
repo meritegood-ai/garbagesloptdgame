@@ -315,17 +315,26 @@ function buildRoadRibbonGeometry(
   return { geometry: geo, samples };
 }
 
-function minDistToSamplePolylineXZ(
+function minDistToSampleSegmentsXZ(
   x: number,
   z: number,
   samples: Array<{ x: number; z: number }>,
 ): number {
+  if (samples.length === 0) return Infinity;
+  if (samples.length === 1) {
+    return Math.hypot(x - samples[0].x, z - samples[0].z);
+  }
   let minSq = Infinity;
-  for (let i = 0; i < samples.length; i++) {
-    const dx = x - samples[i].x;
-    const dz = z - samples[i].z;
-    const sq = dx * dx + dz * dz;
-    if (sq < minSq) minSq = sq;
+  for (let i = 0; i < samples.length - 1; i++) {
+    const dSq = distSqPointToSegmentXZ(
+      x,
+      z,
+      samples[i].x,
+      samples[i].z,
+      samples[i + 1].x,
+      samples[i + 1].z,
+    );
+    if (dSq < minSq) minSq = dSq;
   }
   return Math.sqrt(minSq);
 }
@@ -356,28 +365,56 @@ function appendRoadEdgingBlocks(
     const segLen = Math.hypot(b.x - a.x, b.z - a.z);
     accum += segLen;
 
+    // Local bend curvature (radians per unit arc length)
+    const curvature = Math.hypot(b.tx - a.tx, b.tz - a.tz) / Math.max(0.05, segLen);
+    const isTightBend = curvature > 0.25;
+
     const placeKerb = (side: -1 | 1) => {
-      const curbOffset = halfWidth + 0.14 + (rand() - 0.5) * 0.05;
+      const curbOffset = halfWidth + 0.16 + (rand() - 0.5) * 0.03;
       const kx = b.x + b.rx * curbOffset * side;
       const kz = b.z + b.rz * curbOffset * side;
 
-      // Skip kerbstones inside the Y-junction overlap with the other road
-      if (otherSamples.length > 0) {
-        const dOther = minDistToSamplePolylineXZ(kx, kz, otherSamples);
-        if (dOther < otherHalfWidth + 0.28) {
+      const stoneLen = isTightBend ? 0.4 + rand() * 0.14 : 0.62 + rand() * 0.34;
+      const stoneWidth = 0.19 + rand() * 0.05;
+      const stoneHeight = 0.095 + rand() * 0.04;
+
+      const yawJitter = isTightBend ? (rand() - 0.5) * 0.04 : (rand() - 0.5) * 0.08;
+      const yaw = Math.atan2(b.tx, b.tz) + yawJitter;
+      const fx = Math.sin(yaw);
+      const fz = Math.cos(yaw);
+      const halfLen = stoneLen * 0.5;
+      const halfStoneW = stoneWidth * 0.5;
+      // Normal pointing inward from kerbstone center toward the road centerline
+      const inX = -b.rx * side;
+      const inZ = -b.rz * side;
+
+      // Verify center, ends, and inner corners clear both this road and any merging road
+      const checkPts: Array<[number, number]> = [
+        [kx, kz],
+        [kx + fx * halfLen, kz + fz * halfLen],
+        [kx - fx * halfLen, kz - fz * halfLen],
+        [kx + inX * halfStoneW, kz + inZ * halfStoneW],
+        [kx + fx * halfLen + inX * halfStoneW, kz + fz * halfLen + inZ * halfStoneW],
+        [kx - fx * halfLen + inX * halfStoneW, kz - fz * halfLen + inZ * halfStoneW],
+      ];
+
+      for (let p = 0; p < checkPts.length; p++) {
+        const [px, pz] = checkPts[p];
+        if (minDistToSampleSegmentsXZ(px, pz, samples) < halfWidth + 0.015) {
+          return;
+        }
+        if (
+          otherSamples.length > 0 &&
+          minDistToSampleSegmentsXZ(px, pz, otherSamples) < otherHalfWidth + 0.06
+        ) {
           return;
         }
       }
 
-      const stoneLen = 0.68 + rand() * 0.44;
-      const stoneWidth = 0.22 + rand() * 0.08;
-      const stoneHeight = 0.095 + rand() * 0.045;
       const terrainY = sampleLevel1TerrainHeight(kx, kz, levelCfg);
-
       const box = new THREE.BoxGeometry(stoneWidth, stoneHeight, stoneLen);
-      const yaw = Math.atan2(b.tx, b.tz) + (rand() - 0.5) * 0.1;
-      const tiltX = (rand() - 0.5) * 0.06;
-      const tiltZ = (rand() - 0.5) * 0.06;
+      const tiltX = (rand() - 0.5) * 0.05;
+      const tiltZ = (rand() - 0.5) * 0.05;
 
       pos.set(kx, terrainY + stoneHeight * 0.5 - 0.02, kz);
       euler.set(tiltX, yaw, tiltZ);
@@ -388,13 +425,14 @@ function appendRoadEdgingBlocks(
       curbGeos.push(box);
     };
 
+    const stepAdvance = isTightBend ? 0.54 + rand() * 0.18 : 0.78 + rand() * 0.34;
     if (accum >= nextLeft) {
       placeKerb(-1);
-      nextLeft = accum + 0.78 + rand() * 0.34;
+      nextLeft = accum + stepAdvance;
     }
     if (accum >= nextRight) {
       placeKerb(1);
-      nextRight = accum + 0.78 + rand() * 0.34;
+      nextRight = accum + stepAdvance;
     }
   }
 }
@@ -428,38 +466,38 @@ function appendPadPlinthGeometry(
 
   if (pad.category === PadCategory.ElevatedOverlook || y >= 0.5) {
     // Broad octagonal masonry footing collar around the rocky overlook crag base
-    const collar = new THREE.CylinderGeometry(2.14, 2.48, 0.28, 8);
+    const collar = new THREE.CylinderGeometry(1.78, 1.98, 0.28, 8);
     pushTransformed(collar, x, baseY + 0.11, z, Math.PI / 8);
 
-    const upperStep = new THREE.CylinderGeometry(1.94, 2.16, 0.18, 8);
+    const upperStep = new THREE.CylinderGeometry(1.66, 1.82, 0.18, 8);
     pushTransformed(upperStep, x, baseY + 0.31, z, Math.PI / 8);
 
     for (let i = 0; i < 4; i++) {
       const angle = (i * Math.PI) / 2 + Math.PI / 4;
-      const bx = x + Math.cos(angle) * 2.02;
-      const bz = z + Math.sin(angle) * 2.02;
-      const buttress = new THREE.BoxGeometry(0.56, 0.52, 0.74);
+      const bx = x + Math.cos(angle) * 1.72;
+      const bz = z + Math.sin(angle) * 1.72;
+      const buttress = new THREE.BoxGeometry(0.48, 0.5, 0.62);
       pushTransformed(buttress, bx, baseY + 0.23, bz, -angle + Math.PI / 2);
     }
     return;
   }
 
-  // Ground pad sculpted weathered-stone apron (stays cleanly under pad rim at y = 0.26)
-  const apron = new THREE.CylinderGeometry(1.46, 1.72, 0.14, 8);
+  // Ground pad sculpted weathered-stone apron (trimmed <= 1.08 so invaders round sharp bends cleanly)
+  const apron = new THREE.CylinderGeometry(0.9, 1.04, 0.14, 8);
   pushTransformed(apron, x, baseY + 0.04, z, Math.PI / 8);
 
   if (pad.category === PadCategory.PrimeJunction) {
-    const outerTier = new THREE.CylinderGeometry(1.66, 1.88, 0.09, 8);
+    const outerTier = new THREE.CylinderGeometry(0.98, 1.08, 0.09, 8);
     pushTransformed(outerTier, x, baseY + 0.015, z, Math.PI / 8);
   }
 
   const blockCount = pad.category === PadCategory.PrimeJunction ? 8 : 4;
-  const blockRadius = pad.category === PadCategory.PrimeJunction ? 1.58 : 1.48;
+  const blockRadius = pad.category === PadCategory.PrimeJunction ? 0.88 : 0.84;
   for (let i = 0; i < blockCount; i++) {
     const angle = (i * Math.PI * 2) / blockCount + Math.PI / 8;
     const bx = x + Math.cos(angle) * blockRadius;
     const bz = z + Math.sin(angle) * blockRadius;
-    const block = new THREE.BoxGeometry(0.46, 0.14, 0.34);
+    const block = new THREE.BoxGeometry(0.36, 0.13, 0.24);
     pushTransformed(block, bx, baseY + 0.04, bz, -angle + Math.PI / 2);
   }
 }
