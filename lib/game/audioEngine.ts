@@ -4,6 +4,8 @@ import { TolkienSkinId } from './skinRegistry';
 const STORAGE_KEY = 'ironhorn_audio_prefs_v1';
 const MAX_TOTAL_VOICES = 14;
 const NOISE_DURATION_SEC = 2.0;
+const MUSIC_HEADROOM_SCALE = 0.55;
+const MUSIC_MUTE_RAMP_SEC = 0.015;
 
 type SoundCategory = 'shot' | 'combo' | 'impact' | 'kill' | 'build' | 'ui' | 'horn' | 'breach';
 
@@ -197,11 +199,7 @@ export class TolkienAudioEngine {
           this.ambienceBus.gain.setTargetAtTime(this.ambienceVolume, now, 0.12);
         }
         if (this.musicBus) {
-          this.musicBus.gain.setTargetAtTime(
-            this.musicMuted ? 0 : this.musicVolume,
-            now,
-            0.12,
-          );
+          this.musicBus.gain.setTargetAtTime(this.getTargetMusicGain(), now, 0.12);
         }
         if (this.ctx.state === 'suspended' && !this.paused) {
           this.ctx.resume().catch(() => {});
@@ -284,7 +282,7 @@ export class TolkienAudioEngine {
       this.ambienceBus.gain.value = hidden ? 0 : this.ambienceVolume;
 
       this.musicBus = this.ctx.createGain();
-      this.musicBus.gain.value = hidden || this.musicMuted ? 0 : this.musicVolume;
+      this.musicBus.gain.value = this.getTargetMusicGain();
 
       this.musicDuckGain = this.ctx.createGain();
       this.musicDuckGain.gain.value = 1.0;
@@ -293,7 +291,7 @@ export class TolkienAudioEngine {
       this.musicMidCarve.type = 'peaking';
       this.musicMidCarve.frequency.value = 800;
       this.musicMidCarve.Q.value = 0.9;
-      this.musicMidCarve.gain.value = -2.5;
+      this.musicMidCarve.gain.value = -3.5;
 
       this.sfxBus.connect(this.compressor);
       this.ambienceBus.connect(this.compressor);
@@ -528,29 +526,49 @@ export class TolkienAudioEngine {
     return this.muted;
   }
 
+  private getTargetMusicGain(): number {
+    const hidden = typeof document !== 'undefined' && document.hidden;
+    if (hidden || this.muted || this.musicMuted) return 0;
+    return this.musicVolume * MUSIC_HEADROOM_SCALE;
+  }
+
+  private rampGainParam(
+    param: AudioParam,
+    target: number,
+    now: number,
+    durationSec: number,
+  ): void {
+    param.cancelScheduledValues(now);
+    param.setValueAtTime(param.value, now);
+    param.linearRampToValueAtTime(target, now + durationSec);
+  }
+
   public setMuted(m: boolean): void {
     if (this.muted === m) return;
     this.muted = m;
-    if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(
-        this.muted ? 0 : this.masterVolume,
-        this.ctx.currentTime,
-        0.03,
-      );
+    if (this.ctx) {
+      const now = this.ctx.currentTime;
+      if (this.masterGain) {
+        this.masterGain.gain.setTargetAtTime(
+          this.muted ? 0 : this.masterVolume,
+          now,
+          0.03,
+        );
+      }
+      if (this.musicBus) {
+        this.rampGainParam(
+          this.musicBus.gain,
+          this.getTargetMusicGain(),
+          now,
+          MUSIC_MUTE_RAMP_SEC,
+        );
+      }
     }
     this.savePrefs();
   }
 
   public toggleMute(): boolean {
-    this.muted = !this.muted;
-    if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(
-        this.muted ? 0 : this.masterVolume,
-        this.ctx.currentTime,
-        0.03,
-      );
-    }
-    this.savePrefs();
+    this.setMuted(!this.muted);
     return this.muted;
   }
 
@@ -598,11 +616,11 @@ export class TolkienAudioEngine {
   public setMusicVolume(v: number): void {
     this.musicVolume = clamp01(v);
     if (this.musicBus && this.ctx) {
-      const hidden = typeof document !== 'undefined' && document.hidden;
-      this.musicBus.gain.setTargetAtTime(
-        hidden || this.musicMuted ? 0 : this.musicVolume,
+      this.rampGainParam(
+        this.musicBus.gain,
+        this.getTargetMusicGain(),
         this.ctx.currentTime,
-        0.04,
+        MUSIC_MUTE_RAMP_SEC,
       );
     }
     this.savePrefs();
@@ -616,11 +634,11 @@ export class TolkienAudioEngine {
     if (this.musicMuted === m) return;
     this.musicMuted = m;
     if (this.musicBus && this.ctx) {
-      const hidden = typeof document !== 'undefined' && document.hidden;
-      this.musicBus.gain.setTargetAtTime(
-        hidden || this.musicMuted ? 0 : this.musicVolume,
+      this.rampGainParam(
+        this.musicBus.gain,
+        this.getTargetMusicGain(),
         this.ctx.currentTime,
-        0.04,
+        MUSIC_MUTE_RAMP_SEC,
       );
     }
     this.savePrefs();
@@ -1395,6 +1413,25 @@ export class TolkienAudioEngine {
     voice.releaseOn(lowHorn, nodes);
   }
 
+  private safeStopAndDisconnect(node: AudioScheduledSourceNode | null): void {
+    if (!node) return;
+    try {
+      node.stop();
+    } catch {
+      // Ignore already stopped source
+    }
+    this.safeDisconnect(node);
+  }
+
+  private safeDisconnect(node: AudioNode | null): void {
+    if (!node) return;
+    try {
+      node.disconnect();
+    } catch {
+      // Ignore already disconnected node
+    }
+  }
+
   public dispose(): void {
     this.detachVisibilityListener();
 
@@ -1403,34 +1440,42 @@ export class TolkienAudioEngine {
       this.hornTimer = null;
     }
 
+    if (this.ctx) {
+      const now = this.ctx.currentTime;
+      try {
+        this.musicBus?.gain.cancelScheduledValues(now);
+        this.musicDuckGain?.gain.cancelScheduledValues(now);
+        this.masterGain?.gain.cancelScheduledValues(now);
+      } catch {
+        // Ignore automation cleanup errors
+      }
+    }
+
+    this.safeStopAndDisconnect(this.ambienceWindSource);
+    this.safeDisconnect(this.ambienceWindFilter);
+    this.safeDisconnect(this.ambienceWindGain);
+
+    this.safeStopAndDisconnect(this.ambienceLfo);
+    this.safeDisconnect(this.ambienceLfoGain);
+
+    this.safeStopAndDisconnect(this.ambienceDroneOsc);
+    this.safeDisconnect(this.ambienceDroneFilter);
+    this.safeDisconnect(this.ambienceDroneGain);
+
+    this.safeDisconnect(this.sfxBus);
+    this.safeDisconnect(this.ambienceBus);
+    this.safeDisconnect(this.musicBus);
+    this.safeDisconnect(this.musicDuckGain);
+    this.safeDisconnect(this.musicMidCarve);
+    this.safeDisconnect(this.compressor);
+    this.safeDisconnect(this.masterGain);
+
     try {
-      this.ambienceWindSource?.stop();
-      this.ambienceWindSource?.disconnect();
-      this.ambienceWindFilter?.disconnect();
-      this.ambienceWindGain?.disconnect();
-
-      this.ambienceLfo?.stop();
-      this.ambienceLfo?.disconnect();
-      this.ambienceLfoGain?.disconnect();
-
-      this.ambienceDroneOsc?.stop();
-      this.ambienceDroneOsc?.disconnect();
-      this.ambienceDroneFilter?.disconnect();
-      this.ambienceDroneGain?.disconnect();
-
-      this.sfxBus?.disconnect();
-      this.ambienceBus?.disconnect();
-      this.musicBus?.disconnect();
-      this.musicDuckGain?.disconnect();
-      this.musicMidCarve?.disconnect();
-      this.compressor?.disconnect();
-      this.masterGain?.disconnect();
-
       if (this.ctx && this.ctx.state !== 'closed') {
         this.ctx.close().catch(() => {});
       }
     } catch {
-      // Ignore cleanup errors
+      // Ignore context close errors
     }
 
     this.ambienceWindSource = null;

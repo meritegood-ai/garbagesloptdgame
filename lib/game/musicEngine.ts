@@ -40,6 +40,19 @@ export class Level1MusicRouter {
     return this.activeLevel === LevelId.IronhornPass;
   }
 
+  private teardownPipeline(): void {
+    if (this.sequencer) {
+      this.sequencer.stop();
+      this.sequencer.dispose();
+      this.sequencer = null;
+    }
+    if (this.synth) {
+      this.synth.stopAllImmediate();
+      this.synth.dispose();
+      this.synth = null;
+    }
+  }
+
   public setActiveLevel(levelId: LevelId): void {
     this.activeLevel = levelId;
     this.ensurePauseSubscription();
@@ -49,21 +62,11 @@ export class Level1MusicRouter {
       this.detachGestureUnlockers();
       this.detachCtxStateListener();
       this.stage = 'pastoral';
-      if (this.sequencer) {
-        this.sequencer.stop();
-        this.sequencer.dispose();
-        this.sequencer = null;
-      }
-      if (this.synth) {
-        this.synth.stopAllImmediate();
-        this.synth.dispose();
-        this.synth = null;
-      }
+      this.teardownPipeline();
       return;
     }
 
     this.resetToPastoral();
-    this.unlockAndStartIfLevel1();
   }
 
   public setStage(stage: MusicStage): void {
@@ -86,25 +89,19 @@ export class Level1MusicRouter {
 
   public resetToPastoral(): void {
     this.stage = 'pastoral';
-    if (!this.isLevel1Active()) return;
-
-    if (this.sequencer) {
-      this.sequencer.setStage('pastoral');
-      if (!this.paused) {
-        this.sequencer.start();
-      }
-    } else if (!this.paused) {
-      this.unlockAndStartIfLevel1();
-    }
+    this.detachGestureUnlockers();
+    this.detachCtxStateListener();
+    this.teardownPipeline();
+    if (!this.isLevel1Active() || this.paused) return;
+    this.unlockAndStartIfLevel1();
   }
 
   public setPaused(paused: boolean): void {
     this.paused = paused;
-    if (this.sequencer) {
-      this.sequencer.setPaused(paused);
-    }
     if (paused) {
-      this.synth?.stopAllImmediate();
+      this.detachGestureUnlockers();
+      this.detachCtxStateListener();
+      this.teardownPipeline();
       return;
     }
     if (this.isLevel1Active() && this.stage !== 'victory' && this.stage !== 'defeat') {
@@ -226,16 +223,7 @@ export class Level1MusicRouter {
       this.unsubscribePause();
       this.unsubscribePause = null;
     }
-    if (this.sequencer) {
-      this.sequencer.stop();
-      this.sequencer.dispose();
-      this.sequencer = null;
-    }
-    if (this.synth) {
-      this.synth.stopAllImmediate();
-      this.synth.dispose();
-      this.synth = null;
-    }
+    this.teardownPipeline();
     this.activeLevel = null;
     this.stage = 'pastoral';
     this.paused = false;

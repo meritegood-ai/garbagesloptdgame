@@ -166,31 +166,79 @@ export class MusicSynth {
 
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.Q.setValueAtTime(2.6, startTime);
-    const brightStart = clamp(freq * 6.5, 900, nyquist);
-    const warmEnd = clamp(freq * 1.45, 320, nyquist * 0.6);
+    filter.Q.setValueAtTime(2.4, startTime);
+    const brightStart = clamp(freq * 5.4, 900, nyquist * 0.78);
+    const warmEnd = clamp(freq * 1.4, 320, nyquist * 0.55);
     filter.frequency.setValueAtTime(brightStart, startTime);
     filter.frequency.exponentialRampToValueAtTime(
       warmEnd,
-      startTime + Math.min(0.18, dur * 0.55),
+      startTime + Math.min(0.16, dur * 0.52),
     );
 
+    const bodyFormant = ctx.createBiquadFilter();
+    bodyFormant.type = 'bandpass';
+    bodyFormant.frequency.setValueAtTime(clamp(freq * 1.65, 420, 1450), startTime);
+    bodyFormant.Q.setValueAtTime(1.45, startTime);
+
+    const lpSumGain = ctx.createGain();
+    lpSumGain.gain.setValueAtTime(0.78, startTime);
+    const bodySumGain = ctx.createGain();
+    bodySumGain.gain.setValueAtTime(0.28, startTime);
+
     const env = ctx.createGain();
-    const peak = clamp(gain * 0.48, MIN_EXP_GAIN, 0.9);
-    const attackEnd = startTime + 0.004;
+    const peak = clamp(gain * 0.46, MIN_EXP_GAIN, 0.9);
+    const attackEnd = startTime + 0.006;
+    const midDecayTime = Math.max(attackEnd + 0.008, startTime + Math.min(0.08, dur * 0.35));
     const stopTime = startTime + dur + 0.025;
 
     env.gain.setValueAtTime(MIN_EXP_GAIN, startTime);
     env.gain.linearRampToValueAtTime(peak, attackEnd);
-    env.gain.exponentialRampToValueAtTime(peak * 0.36, startTime + Math.min(0.08, dur * 0.35));
+    env.gain.exponentialRampToValueAtTime(Math.max(MIN_EXP_GAIN, peak * 0.36), midDecayTime);
     env.gain.exponentialRampToValueAtTime(MIN_EXP_GAIN, startTime + dur);
+
+    if (dur >= 0.22) {
+      this.attachPitchVibrato(
+        ctx,
+        sources,
+        nodes,
+        startTime,
+        stopTime,
+        4.8,
+        Math.min(0.095, dur * 0.35),
+        [
+          { param: oscA.frequency, depthHz: freq * 0.0026 },
+          { param: oscB.frequency, depthHz: freq * 0.0026 },
+        ],
+      );
+    }
 
     oscA.connect(oscAGain);
     oscB.connect(oscBGain);
     oscAGain.connect(filter);
     oscBGain.connect(filter);
-    filter.connect(env);
+    oscAGain.connect(bodyFormant);
+    oscBGain.connect(bodyFormant);
+    filter.connect(lpSumGain);
+    bodyFormant.connect(bodySumGain);
+    lpSumGain.connect(env);
+    bodySumGain.connect(env);
     env.connect(dest);
+
+    if (this.noiseBuffer) {
+      const pluckDecay = Math.max(0.014, Math.min(0.028, dur * 0.45));
+      this.scheduleAttackTransient(
+        ctx,
+        dest,
+        sources,
+        nodes,
+        startTime,
+        0.005,
+        pluckDecay,
+        clamp(freq * 3.1, 1400, Math.min(4400, nyquist * 0.75)),
+        2.2,
+        clamp(gain * 0.14, MIN_EXP_GAIN, 0.22),
+      );
+    }
 
     oscA.start(startTime);
     oscB.start(startTime);
@@ -198,7 +246,17 @@ export class MusicSynth {
     oscB.stop(stopTime);
 
     sources.push(oscA, oscB);
-    nodes.push(oscA, oscB, oscAGain, oscBGain, filter, env);
+    nodes.push(
+      oscA,
+      oscB,
+      oscAGain,
+      oscBGain,
+      filter,
+      bodyFormant,
+      lpSumGain,
+      bodySumGain,
+      env,
+    );
     return oscA;
   }
 
@@ -217,8 +275,8 @@ export class MusicSynth {
     if (!voice) return;
 
     const { voiceGain, panner, sources, nodes } = voice;
+    const attack = Math.max(0.006, Math.min(0.038, safeDur * 0.22));
     const release = Math.min(0.12, safeDur * 0.28);
-    const attack = Math.min(0.038, safeDur * 0.22);
     const stopTime = startTime + safeDur + 0.03;
 
     // Fundamental sine + soft 2nd harmonic
@@ -237,84 +295,88 @@ export class MusicSynth {
     g2.gain.setValueAtTime(0.16, startTime);
 
     // Subtle vibrato LFO that blooms after the attack
-    const lfo = ctx.createOscillator();
-    lfo.type = 'sine';
-    lfo.frequency.setValueAtTime(5.2, startTime);
+    this.attachPitchVibrato(
+      ctx,
+      sources,
+      nodes,
+      startTime,
+      stopTime,
+      5.2,
+      Math.min(0.09, safeDur * 0.35),
+      [
+        { param: osc1.frequency, depthHz: safeFreq * 0.0055 },
+        { param: osc2.frequency, depthHz: safeFreq * 0.011 },
+      ],
+    );
 
-    const lfoGain1 = ctx.createGain();
-    const lfoGain2 = ctx.createGain();
-    const vibDepth1 = safeFreq * 0.0055;
-    const vibDepth2 = vibDepth1 * 2;
-    lfoGain1.gain.setValueAtTime(0.0001, startTime);
-    lfoGain2.gain.setValueAtTime(0.0001, startTime);
-    const vibBloom = startTime + Math.min(0.09, safeDur * 0.35);
-    lfoGain1.gain.linearRampToValueAtTime(vibDepth1, vibBloom);
-    lfoGain2.gain.linearRampToValueAtTime(vibDepth2, vibBloom);
-
-    lfo.connect(lfoGain1);
-    lfo.connect(lfoGain2);
-    lfoGain1.connect(osc1.frequency);
-    lfoGain2.connect(osc2.frequency);
-
-    // Warm breath envelope
+    // Warm resonant low-pass + woody air-column band-pass formant
     const bodyFilter = ctx.createBiquadFilter();
     bodyFilter.type = 'lowpass';
-    bodyFilter.frequency.setValueAtTime(clamp(safeFreq * 4.2, 1200, nyquist), startTime);
-    bodyFilter.Q.setValueAtTime(0.7, startTime);
+    bodyFilter.frequency.setValueAtTime(clamp(safeFreq * 3.6, 1100, nyquist * 0.75), startTime);
+    bodyFilter.Q.setValueAtTime(1.25, startTime);
+
+    const airFormant = ctx.createBiquadFilter();
+    airFormant.type = 'bandpass';
+    airFormant.frequency.setValueAtTime(clamp(safeFreq * 1.8, 650, 2800), startTime);
+    airFormant.Q.setValueAtTime(1.8, startTime);
+
+    const bodyGain = ctx.createGain();
+    bodyGain.gain.setValueAtTime(0.76, startTime);
+    const formantGain = ctx.createGain();
+    formantGain.gain.setValueAtTime(0.24, startTime);
 
     const toneEnv = ctx.createGain();
     const peak = clamp(safeGain * 0.42, MIN_EXP_GAIN, 0.85);
     toneEnv.gain.setValueAtTime(MIN_EXP_GAIN, startTime);
     toneEnv.gain.linearRampToValueAtTime(peak, startTime + attack);
     const sustainEnd = Math.max(startTime + attack + 0.005, startTime + safeDur - release);
-    toneEnv.gain.setValueAtTime(peak * 0.92, sustainEnd);
+    toneEnv.gain.linearRampToValueAtTime(peak * 0.92, sustainEnd);
     toneEnv.gain.exponentialRampToValueAtTime(MIN_EXP_GAIN, startTime + safeDur);
 
     osc1.connect(g1);
     osc2.connect(g2);
     g1.connect(bodyFilter);
     g2.connect(bodyFilter);
-    bodyFilter.connect(toneEnv);
+    g1.connect(airFormant);
+    g2.connect(airFormant);
+    bodyFilter.connect(bodyGain);
+    airFormant.connect(formantGain);
+    bodyGain.connect(toneEnv);
+    formantGain.connect(toneEnv);
     toneEnv.connect(panner);
 
-    // Tiny bandpass-filtered breath-noise attack chiff
-    const breathSrc = this.createNoiseSource(ctx, startTime, Math.min(0.085, safeDur));
-    const breathFilter = ctx.createBiquadFilter();
-    breathFilter.type = 'bandpass';
-    breathFilter.frequency.setValueAtTime(clamp(safeFreq * 1.9, 650, 4200), startTime);
-    breathFilter.Q.setValueAtTime(2.8, startTime);
-
-    const breathGain = ctx.createGain();
-    const breathDur = Math.min(0.065, safeDur * 0.45);
-    breathGain.gain.setValueAtTime(MIN_EXP_GAIN, startTime);
-    breathGain.gain.linearRampToValueAtTime(clamp(safeGain * 0.11, MIN_EXP_GAIN, 0.2), startTime + 0.008);
-    breathGain.gain.exponentialRampToValueAtTime(MIN_EXP_GAIN, startTime + breathDur);
-
-    breathSrc.connect(breathFilter);
-    breathFilter.connect(breathGain);
-    breathGain.connect(panner);
+    // Filtered breath-noise attack chiff (attack >= 5ms)
+    const breathAttack = Math.max(0.005, Math.min(0.008, safeDur * 0.2));
+    const breathDur = Math.max(breathAttack + 0.008, Math.min(0.068, safeDur * 0.45));
+    this.scheduleAttackTransient(
+      ctx,
+      panner,
+      sources,
+      nodes,
+      startTime,
+      breathAttack,
+      breathDur,
+      clamp(safeFreq * 1.9, 650, Math.min(4200, nyquist * 0.75)),
+      2.8,
+      clamp(safeGain * 0.11, MIN_EXP_GAIN, 0.2),
+    );
 
     osc1.start(startTime);
     osc2.start(startTime);
-    lfo.start(startTime);
     osc1.stop(stopTime);
     osc2.stop(stopTime);
-    lfo.stop(stopTime);
 
-    sources.push(osc1, osc2, lfo, breathSrc);
+    sources.push(osc1, osc2);
     nodes.push(
       osc1,
       osc2,
-      lfo,
-      lfoGain1,
-      lfoGain2,
       g1,
       g2,
       bodyFilter,
+      airFormant,
+      bodyGain,
+      formantGain,
       toneEnv,
-      breathSrc,
-      breathFilter,
-      breathGain,
     );
 
     this.finalizeVoice(voice, voiceGain, osc1);
@@ -335,11 +397,11 @@ export class MusicSynth {
     if (!voice) return;
 
     const { voiceGain, panner, sources, nodes } = voice;
-    const attack = Math.min(0.028, safeDur * 0.2);
+    const attack = Math.max(0.006, Math.min(0.028, safeDur * 0.2));
     const release = Math.min(0.07, safeDur * 0.25);
     const stopTime = startTime + safeDur + 0.03;
 
-    // Odd-harmonic focused square + triangle blend
+    // Odd-harmonic focused square + warm triangle blend
     const sqOsc = ctx.createOscillator();
     sqOsc.type = 'square';
     sqOsc.frequency.setValueAtTime(safeFreq, startTime);
@@ -350,23 +412,40 @@ export class MusicSynth {
     triOsc.detune.setValueAtTime(2.5, startTime);
 
     const sqGain = ctx.createGain();
-    sqGain.gain.setValueAtTime(0.42, startTime);
+    sqGain.gain.setValueAtTime(0.36, startTime);
 
     const triGain = ctx.createGain();
-    triGain.gain.setValueAtTime(0.58, startTime);
+    triGain.gain.setValueAtTime(0.64, startTime);
 
-    // Warm bandpass/low-pass reed shaping
+    // Gentle woodwind pitch vibrato blooming after attack
+    if (safeDur >= 0.16) {
+      this.attachPitchVibrato(
+        ctx,
+        sources,
+        nodes,
+        startTime,
+        stopTime,
+        4.9,
+        Math.min(0.11, safeDur * 0.38),
+        [
+          { param: sqOsc.frequency, depthHz: safeFreq * 0.0038 },
+          { param: triOsc.frequency, depthHz: safeFreq * 0.0038 },
+        ],
+      );
+    }
+
+    // Resonant bandpass/low-pass reed formant shaping
     const bpFilter = ctx.createBiquadFilter();
     bpFilter.type = 'bandpass';
-    bpFilter.frequency.setValueAtTime(clamp(safeFreq * 1.85, 420, 2200), startTime);
-    bpFilter.Q.setValueAtTime(0.55, startTime);
+    bpFilter.frequency.setValueAtTime(clamp(safeFreq * 1.9, 440, 2100), startTime);
+    bpFilter.Q.setValueAtTime(0.75, startTime);
 
     const lpFilter = ctx.createBiquadFilter();
     lpFilter.type = 'lowpass';
-    lpFilter.Q.setValueAtTime(1.15, startTime);
-    lpFilter.frequency.setValueAtTime(clamp(safeFreq * 3.4, 850, nyquist * 0.75), startTime);
+    lpFilter.Q.setValueAtTime(1.35, startTime);
+    lpFilter.frequency.setValueAtTime(clamp(safeFreq * 3.2, 850, nyquist * 0.7), startTime);
     lpFilter.frequency.exponentialRampToValueAtTime(
-      clamp(safeFreq * 2.3, 620, nyquist * 0.6),
+      clamp(safeFreq * 2.1, 600, nyquist * 0.55),
       startTime + safeDur,
     );
 
@@ -375,7 +454,7 @@ export class MusicSynth {
     env.gain.setValueAtTime(MIN_EXP_GAIN, startTime);
     env.gain.linearRampToValueAtTime(peak, startTime + attack);
     const sustainEnd = Math.max(startTime + attack + 0.005, startTime + safeDur - release);
-    env.gain.setValueAtTime(peak * 0.9, sustainEnd);
+    env.gain.linearRampToValueAtTime(peak * 0.9, sustainEnd);
     env.gain.exponentialRampToValueAtTime(MIN_EXP_GAIN, startTime + safeDur);
 
     sqOsc.connect(sqGain);
@@ -385,6 +464,24 @@ export class MusicSynth {
     bpFilter.connect(lpFilter);
     lpFilter.connect(env);
     env.connect(panner);
+
+    // Subtle filtered-noise breath/reed attack transient
+    if (this.noiseBuffer) {
+      const reedAttack = Math.max(0.005, Math.min(0.007, safeDur * 0.18));
+      const reedDecay = Math.max(reedAttack + 0.008, Math.min(0.048, safeDur * 0.35));
+      this.scheduleAttackTransient(
+        ctx,
+        panner,
+        sources,
+        nodes,
+        startTime,
+        reedAttack,
+        reedDecay,
+        clamp(safeFreq * 2.4, 850, Math.min(3400, nyquist * 0.7)),
+        2.3,
+        clamp(safeGain * 0.09, MIN_EXP_GAIN, 0.16),
+      );
+    }
 
     sqOsc.start(startTime);
     triOsc.start(startTime);
@@ -433,77 +530,78 @@ export class MusicSynth {
     triCore.frequency.setValueAtTime(safeFreq, startTime);
 
     const sawLGain = ctx.createGain();
-    sawLGain.gain.setValueAtTime(0.32, startTime);
+    sawLGain.gain.setValueAtTime(0.27, startTime);
     const sawRGain = ctx.createGain();
-    sawRGain.gain.setValueAtTime(0.32, startTime);
+    sawRGain.gain.setValueAtTime(0.27, startTime);
     const triGain = ctx.createGain();
-    triGain.gain.setValueAtTime(0.36, startTime);
+    triGain.gain.setValueAtTime(0.46, startTime);
 
-    // Optional subtle bowed vibrato on sustained legato notes
-    if (isLegato && effectiveDur >= 0.24) {
-      const lfo = ctx.createOscillator();
-      lfo.type = 'sine';
-      lfo.frequency.setValueAtTime(5.4, startTime);
-
-      const lfoDepth = ctx.createGain();
-      lfoDepth.gain.setValueAtTime(0.0001, startTime);
-      lfoDepth.gain.linearRampToValueAtTime(safeFreq * 0.0045, startTime + Math.min(0.14, effectiveDur * 0.4));
-
-      lfo.connect(lfoDepth);
-      lfoDepth.connect(sawLeft.frequency);
-      lfoDepth.connect(sawRight.frequency);
-      lfoDepth.connect(triCore.frequency);
-
-      lfo.start(startTime);
-      lfo.stop(stopTime);
-      sources.push(lfo);
-      nodes.push(lfo, lfoDepth);
+    // Subtle bowed vibrato on sustained legato notes
+    if (isLegato && effectiveDur >= 0.16) {
+      this.attachPitchVibrato(
+        ctx,
+        sources,
+        nodes,
+        startTime,
+        stopTime,
+        5.4,
+        Math.min(0.14, effectiveDur * 0.4),
+        [
+          { param: sawLeft.frequency, depthHz: safeFreq * 0.0045 },
+          { param: sawRight.frequency, depthHz: safeFreq * 0.0045 },
+          { param: triCore.frequency, depthHz: safeFreq * 0.0045 },
+        ],
+      );
     }
 
-    // Formant-shaped filtering: woody body peak + air presence + bow low-pass
+    // Formant-shaped filtering: woody body peak + resonant formant bandpass + warm bow low-pass
     const bodyPeak = ctx.createBiquadFilter();
     bodyPeak.type = 'peaking';
     bodyPeak.frequency.setValueAtTime(480, startTime);
-    bodyPeak.Q.setValueAtTime(1.4, startTime);
-    bodyPeak.gain.setValueAtTime(3.0, startTime);
+    bodyPeak.Q.setValueAtTime(1.5, startTime);
+    bodyPeak.gain.setValueAtTime(3.2, startTime);
 
-    const bridgePeak = ctx.createBiquadFilter();
-    bridgePeak.type = 'peaking';
-    bridgePeak.frequency.setValueAtTime(2400, startTime);
-    bridgePeak.Q.setValueAtTime(1.5, startTime);
-    bridgePeak.gain.setValueAtTime(isLegato ? 1.5 : 2.8, startTime);
+    const formantBp = ctx.createBiquadFilter();
+    formantBp.type = 'bandpass';
+    formantBp.frequency.setValueAtTime(clamp(safeFreq * 1.7, 460, 1650), startTime);
+    formantBp.Q.setValueAtTime(1.6, startTime);
 
     const lpFilter = ctx.createBiquadFilter();
     lpFilter.type = 'lowpass';
-    lpFilter.Q.setValueAtTime(isLegato ? 0.9 : 1.4, startTime);
+    lpFilter.Q.setValueAtTime(isLegato ? 1.15 : 1.45, startTime);
+
+    const lpPathGain = ctx.createGain();
+    lpPathGain.gain.setValueAtTime(0.76, startTime);
+    const bpPathGain = ctx.createGain();
+    bpPathGain.gain.setValueAtTime(0.26, startTime);
 
     const env = ctx.createGain();
     const peak = clamp(safeGain * (isLegato ? 0.36 : 0.44), MIN_EXP_GAIN, 0.85);
     env.gain.setValueAtTime(MIN_EXP_GAIN, startTime);
 
     if (isLegato) {
-      const attack = Math.min(0.13, effectiveDur * 0.35);
+      const attack = Math.max(0.006, Math.min(0.13, effectiveDur * 0.35));
       const release = Math.min(0.15, effectiveDur * 0.3);
       const sustainEnd = Math.max(startTime + attack + 0.005, startTime + effectiveDur - release);
 
-      lpFilter.frequency.setValueAtTime(clamp(safeFreq * 2.2, 750, nyquist * 0.7), startTime);
+      lpFilter.frequency.setValueAtTime(clamp(safeFreq * 2.1, 720, nyquist * 0.68), startTime);
       lpFilter.frequency.linearRampToValueAtTime(
-        clamp(safeFreq * 4.0, 1200, nyquist * 0.85),
+        clamp(safeFreq * 3.6, 1100, nyquist * 0.78),
         startTime + attack,
       );
       lpFilter.frequency.exponentialRampToValueAtTime(
-        clamp(safeFreq * 2.4, 780, nyquist * 0.7),
+        clamp(safeFreq * 2.2, 740, nyquist * 0.68),
         startTime + effectiveDur,
       );
 
       env.gain.linearRampToValueAtTime(peak, startTime + attack);
-      env.gain.setValueAtTime(peak * 0.88, sustainEnd);
+      env.gain.linearRampToValueAtTime(peak * 0.88, sustainEnd);
       env.gain.exponentialRampToValueAtTime(MIN_EXP_GAIN, startTime + effectiveDur);
     } else {
       const attack = 0.007;
-      lpFilter.frequency.setValueAtTime(clamp(safeFreq * 5.8, 1600, nyquist * 0.9), startTime);
+      lpFilter.frequency.setValueAtTime(clamp(safeFreq * 4.5, 1300, nyquist * 0.8), startTime);
       lpFilter.frequency.exponentialRampToValueAtTime(
-        clamp(safeFreq * 1.9, 650, nyquist * 0.6),
+        clamp(safeFreq * 1.75, 620, nyquist * 0.58),
         startTime + effectiveDur,
       );
 
@@ -517,10 +615,35 @@ export class MusicSynth {
     sawLGain.connect(bodyPeak);
     sawRGain.connect(bodyPeak);
     triGain.connect(bodyPeak);
-    bodyPeak.connect(bridgePeak);
-    bridgePeak.connect(lpFilter);
-    lpFilter.connect(env);
+    bodyPeak.connect(lpFilter);
+    bodyPeak.connect(formantBp);
+    lpFilter.connect(lpPathGain);
+    formantBp.connect(bpPathGain);
+    lpPathGain.connect(env);
+    bpPathGain.connect(env);
     env.connect(panner);
+
+    // Soft bow rosin transient
+    if (this.noiseBuffer) {
+      const rosinAttack = isLegato
+        ? Math.max(0.006, Math.min(0.032, effectiveDur * 0.22))
+        : 0.005;
+      const rosinDecay = isLegato
+        ? Math.max(rosinAttack + 0.015, Math.min(0.13, effectiveDur * 0.45))
+        : Math.max(0.018, Math.min(0.044, effectiveDur * 0.35));
+      this.scheduleAttackTransient(
+        ctx,
+        panner,
+        sources,
+        nodes,
+        startTime,
+        rosinAttack,
+        rosinDecay,
+        clamp(safeFreq * 2.7, 1200, Math.min(3800, nyquist * 0.75)),
+        2.1,
+        clamp(safeGain * (isLegato ? 0.065 : 0.095), MIN_EXP_GAIN, isLegato ? 0.13 : 0.16),
+      );
+    }
 
     sawLeft.start(startTime);
     sawRight.start(startTime);
@@ -538,8 +661,10 @@ export class MusicSynth {
       sawRGain,
       triGain,
       bodyPeak,
-      bridgePeak,
+      formantBp,
       lpFilter,
+      lpPathGain,
+      bpPathGain,
       env,
     );
 
@@ -561,7 +686,7 @@ export class MusicSynth {
     if (!voice) return;
 
     const { voiceGain, panner, sources, nodes } = voice;
-    const attack = Math.min(0.14, safeDur * 0.28);
+    const attack = Math.max(0.006, Math.min(0.14, safeDur * 0.28));
     const release = Math.min(0.24, safeDur * 0.32);
     const stopTime = startTime + safeDur + 0.04;
 
@@ -632,7 +757,7 @@ export class MusicSynth {
     env.gain.setValueAtTime(MIN_EXP_GAIN, startTime);
     env.gain.linearRampToValueAtTime(peak, startTime + attack);
     const sustainEnd = Math.max(startTime + attack + 0.005, startTime + safeDur - release);
-    env.gain.setValueAtTime(peak * 0.9, sustainEnd);
+    env.gain.linearRampToValueAtTime(peak * 0.9, sustainEnd);
     env.gain.exponentialRampToValueAtTime(MIN_EXP_GAIN, startTime + safeDur);
 
     // Route through panner (sub + mix already widened, panner centers overall image)
@@ -694,7 +819,7 @@ export class MusicSynth {
 
       const noiseEnv = ctx.createGain();
       noiseEnv.gain.setValueAtTime(MIN_EXP_GAIN, startTime);
-      noiseEnv.gain.linearRampToValueAtTime(clamp(safeGain * 0.42, MIN_EXP_GAIN, 0.65), startTime + 0.003);
+      noiseEnv.gain.linearRampToValueAtTime(clamp(safeGain * 0.42, MIN_EXP_GAIN, 0.65), startTime + 0.005);
       noiseEnv.gain.exponentialRampToValueAtTime(MIN_EXP_GAIN, startTime + 0.095);
 
       noiseSrc.connect(noiseFilter);
@@ -720,7 +845,7 @@ export class MusicSynth {
       const bodyEnv = ctx.createGain();
       const bodyPeak = clamp(safeGain * 0.48, MIN_EXP_GAIN, 0.85);
       bodyEnv.gain.setValueAtTime(MIN_EXP_GAIN, startTime);
-      bodyEnv.gain.linearRampToValueAtTime(bodyPeak, startTime + 0.003);
+      bodyEnv.gain.linearRampToValueAtTime(bodyPeak, startTime + 0.005);
       bodyEnv.gain.exponentialRampToValueAtTime(MIN_EXP_GAIN, startTime + 0.12);
 
       const dampFilter = ctx.createBiquadFilter();
@@ -740,8 +865,8 @@ export class MusicSynth {
 
       const slapEnv = ctx.createGain();
       slapEnv.gain.setValueAtTime(MIN_EXP_GAIN, startTime);
-      slapEnv.gain.linearRampToValueAtTime(clamp(safeGain * 0.34, MIN_EXP_GAIN, 0.55), startTime + 0.002);
-      slapEnv.gain.exponentialRampToValueAtTime(MIN_EXP_GAIN, startTime + 0.038);
+      slapEnv.gain.linearRampToValueAtTime(clamp(safeGain * 0.34, MIN_EXP_GAIN, 0.55), startTime + 0.005);
+      slapEnv.gain.exponentialRampToValueAtTime(MIN_EXP_GAIN, startTime + 0.042);
 
       slapSrc.connect(slapFilter);
       slapFilter.connect(slapEnv);
@@ -766,7 +891,7 @@ export class MusicSynth {
     const tomEnv = ctx.createGain();
     const tomPeak = clamp(safeGain * 0.68, MIN_EXP_GAIN, 0.95);
     tomEnv.gain.setValueAtTime(MIN_EXP_GAIN, startTime);
-    tomEnv.gain.linearRampToValueAtTime(tomPeak, startTime + 0.004);
+    tomEnv.gain.linearRampToValueAtTime(tomPeak, startTime + 0.005);
     tomEnv.gain.exponentialRampToValueAtTime(MIN_EXP_GAIN, startTime + 0.28);
 
     tomOsc.connect(tomEnv);
@@ -780,7 +905,7 @@ export class MusicSynth {
 
     const stickEnv = ctx.createGain();
     stickEnv.gain.setValueAtTime(MIN_EXP_GAIN, startTime);
-    stickEnv.gain.linearRampToValueAtTime(clamp(safeGain * 0.32, MIN_EXP_GAIN, 0.5), startTime + 0.002);
+    stickEnv.gain.linearRampToValueAtTime(clamp(safeGain * 0.32, MIN_EXP_GAIN, 0.5), startTime + 0.005);
     stickEnv.gain.exponentialRampToValueAtTime(MIN_EXP_GAIN, startTime + 0.055);
 
     stickSrc.connect(stickFilter);
@@ -846,7 +971,7 @@ export class MusicSynth {
       const partialEnv = ctx.createGain();
       const partialPeak = clamp(safeGain * weights[i] * 0.65, MIN_EXP_GAIN, 0.65);
       partialEnv.gain.setValueAtTime(MIN_EXP_GAIN, startTime);
-      partialEnv.gain.linearRampToValueAtTime(partialPeak, startTime + 0.002);
+      partialEnv.gain.linearRampToValueAtTime(partialPeak, startTime + 0.005);
       partialEnv.gain.exponentialRampToValueAtTime(MIN_EXP_GAIN, startTime + decays[i]);
 
       mod.connect(modGain);
@@ -873,7 +998,7 @@ export class MusicSynth {
 
     const strikeEnv = ctx.createGain();
     strikeEnv.gain.setValueAtTime(MIN_EXP_GAIN, startTime);
-    strikeEnv.gain.linearRampToValueAtTime(clamp(safeGain * 0.38, MIN_EXP_GAIN, 0.55), startTime + 0.002);
+    strikeEnv.gain.linearRampToValueAtTime(clamp(safeGain * 0.38, MIN_EXP_GAIN, 0.55), startTime + 0.005);
     strikeEnv.gain.exponentialRampToValueAtTime(MIN_EXP_GAIN, startTime + 0.048);
 
     strikeSrc.connect(strikeFilter);
@@ -898,27 +1023,16 @@ export class MusicSynth {
     }
 
     const now = this.ctx.currentTime;
+    const rampEnd = now + 0.018;
+    const stopAt = now + 0.022;
     const snapshot = Array.from(this.activeVoices);
-    for (const voice of snapshot) {
-      try {
-        voice.voiceGain.gain.cancelScheduledValues(now);
-        voice.voiceGain.gain.setValueAtTime(0, now);
-      } catch {
-        // Ignore parameter automation errors on closing context
-      }
-      for (const src of voice.sources) {
-        try {
-          src.onended = null;
-          src.stop(now);
-        } catch {
-          // Ignore already stopped or unstarted source errors
-        }
-      }
-      voice.cleanup();
-    }
 
     this.activeVoices.clear();
     this.resetCategoryCounts();
+
+    for (const voice of snapshot) {
+      this.fadeOutAndCleanupVoice(voice, now, rampEnd, stopAt);
+    }
   }
 
   public dispose(): void {
@@ -971,6 +1085,70 @@ export class MusicSynth {
     const safePan = Number.isFinite(pan) ? clamp(pan, -1, 1) : 0;
 
     return { ctx, startTime, safeFreq, safeDur, safeGain, safePan, nyquist };
+  }
+
+  private attachPitchVibrato(
+    ctx: AudioContext,
+    sources: AudioScheduledSourceNode[],
+    nodes: AudioNode[],
+    startTime: number,
+    stopTime: number,
+    rateHz: number,
+    bloomSec: number,
+    targets: readonly { param: AudioParam; depthHz: number }[],
+  ): void {
+    const lfo = ctx.createOscillator();
+    lfo.type = 'sine';
+    lfo.frequency.setValueAtTime(rateHz, startTime);
+
+    const bloomEnd = startTime + Math.max(0.008, bloomSec);
+    for (const { param, depthHz } of targets) {
+      const lfoGain = ctx.createGain();
+      lfoGain.gain.setValueAtTime(MIN_EXP_GAIN, startTime);
+      lfoGain.gain.linearRampToValueAtTime(depthHz, bloomEnd);
+      lfo.connect(lfoGain);
+      lfoGain.connect(param);
+      nodes.push(lfoGain);
+    }
+
+    lfo.start(startTime);
+    lfo.stop(stopTime);
+    sources.push(lfo);
+    nodes.push(lfo);
+  }
+
+  private scheduleAttackTransient(
+    ctx: AudioContext,
+    dest: AudioNode,
+    sources: AudioScheduledSourceNode[],
+    nodes: AudioNode[],
+    startTime: number,
+    attackSec: number,
+    decaySec: number,
+    centerFreq: number,
+    q: number,
+    peakGain: number,
+  ): void {
+    const safeAttack = Math.max(0.005, attackSec);
+    const safeDecay = Math.max(safeAttack + 0.008, decaySec);
+    const noiseSrc = this.createNoiseSource(ctx, startTime, safeDecay + 0.008);
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(centerFreq, startTime);
+    filter.Q.setValueAtTime(q, startTime);
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(MIN_EXP_GAIN, startTime);
+    env.gain.linearRampToValueAtTime(Math.max(MIN_EXP_GAIN, peakGain), startTime + safeAttack);
+    env.gain.exponentialRampToValueAtTime(MIN_EXP_GAIN, startTime + safeDecay);
+
+    noiseSrc.connect(filter);
+    filter.connect(env);
+    env.connect(dest);
+
+    sources.push(noiseSrc);
+    nodes.push(noiseSrc, filter, env);
   }
 
   private createNoiseSource(
@@ -1039,8 +1217,9 @@ export class MusicSynth {
       cleanup: () => {
         if (handle.cleaned) return;
         handle.cleaned = true;
-        this.activeVoices.delete(handle);
-        this.categoryCounts[category] = Math.max(0, this.categoryCounts[category] - 1);
+        if (this.activeVoices.delete(handle)) {
+          this.categoryCounts[category] = Math.max(0, this.categoryCounts[category] - 1);
+        }
         for (const n of handle.nodes) {
           try {
             n.disconnect();
@@ -1068,23 +1247,52 @@ export class MusicSynth {
     const now = this.ctx.currentTime;
     for (const voice of this.activeVoices) {
       if (category !== null && voice.category !== category) continue;
-      try {
-        voice.voiceGain.gain.cancelScheduledValues(now);
-        voice.voiceGain.gain.setValueAtTime(0, now);
-      } catch {
-        // Ignore automation errors
+      if (this.activeVoices.delete(voice)) {
+        this.categoryCounts[voice.category] = Math.max(
+          0,
+          this.categoryCounts[voice.category] - 1,
+        );
       }
-      for (const src of voice.sources) {
-        try {
-          src.onended = null;
-          src.stop(now);
-        } catch {
-          // Ignore stop errors
-        }
-      }
-      voice.cleanup();
+      this.fadeOutAndCleanupVoice(voice, now, now + 0.015, now + 0.019);
       return;
     }
+  }
+
+  private fadeOutAndCleanupVoice(
+    voice: VoiceHandle,
+    now: number,
+    rampEnd: number,
+    stopAt: number,
+  ): void {
+    try {
+      const g = voice.voiceGain.gain;
+      g.cancelScheduledValues(now);
+      g.setValueAtTime(Math.max(MIN_EXP_GAIN, g.value), now);
+      g.linearRampToValueAtTime(MIN_EXP_GAIN, rampEnd);
+    } catch {
+      // Ignore parameter automation errors on closing context
+    }
+
+    let cleanupDriver: AudioScheduledSourceNode | null = null;
+    for (const src of voice.sources) {
+      try {
+        src.onended = null;
+        src.stop(stopAt);
+        if (!cleanupDriver) cleanupDriver = src;
+      } catch {
+        // Ignore already stopped or unstarted source errors
+      }
+    }
+
+    if (cleanupDriver) {
+      cleanupDriver.onended = () => {
+        voice.cleanup();
+      };
+    }
+
+    setTimeout(() => {
+      voice.cleanup();
+    }, 35);
   }
 
   private finalizeVoice(

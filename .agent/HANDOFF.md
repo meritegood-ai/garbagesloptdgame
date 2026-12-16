@@ -7,7 +7,7 @@
 - **Level-1-Only Orchestral Score (Pass 7.5):** Purely instrumental 120 BPM Web Audio arc (`STAGE 0 Pastoral` → `STAGE 1 Jarring Clash` → `STAGE 2 Skirmish` → `STAGE 3 Warfare` + `Victory/Defeat` cadences) gated strictly to `LevelId.IronhornPass` (`'ironhorn-pass'`). Levels 2–5 remain silent on the Music bus.
 
 ## 2. Current Verified State
-- **Level 1 (`Ironhorn Pass`):** Passes 1–4 & 5.5 complete and QA-verified (`calls: 46–61` idle, `109–112` peak combat, `textures: 34` flat). Pass 7.5 Level-1-only procedural score implemented and typechecked (`tsc --noEmit` exit `0`).
+- **Level 1 (`Ironhorn Pass`):** Passes 1–4 & 5.5 complete and QA-verified (`calls: 46–61` idle, `109–112` peak combat, `textures: 34` flat). Pass 7.5 / 7.5b Level-1-only procedural score solidified (`musicSynth.ts` formant-filtered acoustic voices, `>= 5–6ms` zero-click envelopes, `18ms` anti-click `stopAllImmediate()` clash cut; `musicScoreLevel1.ts` minor-2nd/tritone clash stinger & de-cluttered `500–1200 Hz` Stage 3 warfare; `audioEngine.ts` `0.55x` music headroom + `-3.5 dB` `800 Hz` carve + `15ms` mute ramp; `musicEngine.ts` zero-leak `teardownPipeline()`).
 - **Level 2 (`Shattered Causeway`):** Pass 5 & 5.5 complete and QA-verified (`calls: 31–34` idle, `44–78` peak Wave 10–12 combat, `textures: 34` flat).
 - **Level 3 (`Split-to-Merge Choke`):** Pass 6 complete and QA-verified (`calls: 44–46` idle, `110–112` peak Wave 12 combat, `textures: 34` flat).
 - **Level 4 (`Twin-Branch Rejoin`):** Pass 7 terrain, landmarks, and runtime hooks implemented and typechecked (`tsc --noEmit` exit `0`); live browser QA deferred to fast-qa harness.

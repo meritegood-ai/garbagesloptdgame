@@ -430,23 +430,25 @@ export class Level1ScoreSequencer {
   }
 
   /**
-   * Immediate pastoral -> clash shock transition (< 40ms):
-   * silences peaceful voices, fires a dissonant low-brass stab + iron clang at
-   * `ctx.currentTime + 0.005`, and locks the sequencer into Stage 1 (`'clash'`).
+   * Immediate pastoral -> clash shock transition:
+   * triggers 18ms anti-click severance of peaceful voices, fires a punchy
+   * dissonant low-brass tritone/minor-2nd stack + war-drum/timpani impact +
+   * metallic clang at `ctx.currentTime + 0.02`, and locks into Stage 1 (`'clash'`).
    */
   public triggerClashStinger(): void {
     if (this.disposed) return;
 
     this.synth.stopAllImmediate();
 
-    const hitTime = this.ctx.currentTime + 0.005;
-    // Sharp dissonant low-brass minor-second / tritone stab across stereo
-    this.synth.playWarHorn(hitTime, NOTE_FREQ.D2, 0.9, 0.92, -0.5);
-    this.synth.playWarHorn(hitTime, NOTE_FREQ.Eb2, 0.85, 0.84, 0.5);
-    this.synth.playWarHorn(hitTime + 0.02, NOTE_FREQ.Ab2, 0.72, 0.62, 0.0);
-    // Metallic iron weapon clang + heavy war drum impact
+    const hitTime = this.ctx.currentTime + 0.02;
+    // Punchy dissonant low-brass minor-second / tritone stack across stereo
+    this.synth.playWarHorn(hitTime, NOTE_FREQ.D2, 0.92, 0.94, -0.52);
+    this.synth.playWarHorn(hitTime, NOTE_FREQ.Eb2, 0.88, 0.86, 0.52);
+    this.synth.playWarHorn(hitTime + 0.012, NOTE_FREQ.Ab2, 0.78, 0.68, 0.0);
+    // Heavy war drum + timpani punch + metallic iron weapon clang
+    this.synth.playDrum(hitTime, 'war', 0.98, -0.08);
+    this.synth.playDrum(hitTime + 0.008, 'tom', 0.66, 0.16);
     this.synth.playMetallicClang(hitTime, 0.94, 0.22);
-    this.synth.playDrum(hitTime, 'war', 0.96, -0.1);
 
     this.stage = 'clash';
     this.stepIndex = 2; // Resume right after the initial stinger beat
@@ -799,48 +801,63 @@ export class Level1ScoreSequencer {
       this.synth.playWarHorn(time, NOTE_FREQ[chord.third] * 0.5, 0.52, 0.7, -0.65);
     }
 
-    // Ascending tension ostinato on mandolin (rapid tremolos + rising 16ths)
-    const tensionScale: readonly NoteName[] = ['D4', 'E4', 'F4', 'G4', 'A4', 'Bb4', 'C5', 'D5'];
+    // Ascending tension ostinato on mandolin kept below 480 Hz so 500-1200 Hz stays clear for flute
+    const tensionScale: readonly NoteName[] = ['D4', 'Eb4', 'F4', 'G4', 'A4', 'Bb4', 'A4', 'Cs4'];
     if (step % 4 === 0) {
       const climbIdx = ((bar % 4) * 2 + Math.floor(step / 8)) % tensionScale.length;
       const tremoNote = tensionScale[climbIdx];
-      this.synth.playMandolin(time, NOTE_FREQ[tremoNote], 0.44, 0.42, -0.48, true);
+      this.synth.playMandolin(time, NOTE_FREQ[tremoNote], 0.44, 0.4, -0.48, true);
     } else if (step % 2 === 1 && bar % 2 === 1) {
-      // Driving offbeat mandolin bite
-      this.synth.playMandolin(time, NOTE_FREQ[chord.color], 0.16, 0.34, 0.45, false);
+      // Driving offbeat mandolin bite kept in low-mid pocket (< 480 Hz)
+      let biteFreq = NOTE_FREQ[chord.color];
+      while (biteFreq > 470) biteFreq *= 0.5;
+      while (biteFreq < 220) biteFreq *= 2;
+      this.synth.playMandolin(time, biteFreq, 0.16, 0.32, 0.45, false);
     }
 
-    // Frantic spiccato violins on every 8th + climactic 16th bursts
-    if (step % 2 === 0 || (step >= 12 && bar % 2 === 1)) {
-      const ostinatoPattern: readonly NoteName[] = ['D5', 'F5', 'A5', 'D5', 'Bb5', 'A5', 'G5', 'F5'];
-      const vNote = ostinatoPattern[Math.floor(step / 2) % ostinatoPattern.length];
+    // Frantic chord-tracking spiccato violins (245-475 Hz) with 16th anticipations, avoiding 500-1200 Hz clutter
+    if (step % 2 === 0 || step === 7 || (bar % 2 === 1 && (step === 13 || step === 15))) {
+      const motorSlots: readonly (keyof HarmonyChord)[] = [
+        'root',
+        'fifth',
+        'third',
+        'color',
+        'fifth',
+        'third',
+        'color',
+        'fifth',
+      ];
+      const slot = motorSlots[Math.floor(step / 2) % motorSlots.length];
+      let spiccatoFreq = NOTE_FREQ[chord[slot]];
+      while (spiccatoFreq < 245) spiccatoFreq *= 2;
+      while (spiccatoFreq > 475) spiccatoFreq *= 0.5;
       const pan = step % 4 === 0 ? -0.38 : 0.38;
-      this.synth.playViolin(time, NOTE_FREQ[vNote], 0.16, step % 4 === 0 ? 0.52 : 0.38, 'spiccato', pan);
+      this.synth.playViolin(time, spiccatoFreq, 0.16, step % 4 === 0 ? 0.48 : 0.35, 'spiccato', pan);
     }
 
-    // Relentless pounding war drums + floor toms + metallic anvil clangs
-    if (step === 0 || step === 4 || step === 8 || step === 12) {
-      this.synth.playDrum(time, 'war', step === 0 || step === 8 ? 0.92 : 0.76, 0.0);
+    // Escalated percussion weight: 4-on-the-floor war drums + syncopated pickup, wide floor toms, anvil clangs
+    if (step === 0 || step === 4 || step === 8 || step === 12 || (bar % 2 === 1 && step === 14)) {
+      const warGain = step === 0 || step === 8 ? 0.94 : step === 14 ? 0.72 : 0.8;
+      this.synth.playDrum(time, 'war', warGain, 0.0);
     }
     if (step === 2 || step === 6 || step === 10 || step === 14 || step === 15) {
-      const tomPan = step === 2 || step === 10 ? -0.4 : 0.4;
-      this.synth.playDrum(time, 'tom', step === 15 ? 0.68 : 0.62, tomPan);
+      const tomPan = step === 2 || step === 10 ? -0.42 : 0.42;
+      this.synth.playDrum(time, 'tom', step === 15 ? 0.62 : 0.56, tomPan);
     }
     if (step === 4 || step === 12 || (bar % 2 === 1 && step === 0)) {
       const clangPan = step === 4 ? -0.55 : 0.55;
       this.synth.playMetallicClang(time, step === 0 ? 0.64 : 0.48, clangPan);
     }
 
-    // Frantic high woodwind runs (flute lead + clarinet octave-below harmony bursts)
+    // High woodwind runs own the 500-1200 Hz band cleanly; clarinet anchors harmonic tension below 440 Hz
     this.scheduleMelodicPhrase('flute', WARFARE_CLIMAX_RUNS[bar], step, time, 0.3);
-    if (step === 0 || step === 4 || step === 8 || step === 12) {
-      const hits = WARFARE_CLIMAX_RUNS[bar];
-      for (let i = 0; i < hits.length; i++) {
-        if (hits[i][0] === step) {
-          this.synth.playClarinet(time, NOTE_FREQ[hits[i][1]] * 0.5, 0.24, 0.32, -0.3);
-          break;
-        }
-      }
+    if (step === 0 || step === 6 || step === 10 || step === 12) {
+      const counterSlot: keyof HarmonyChord =
+        step === 0 ? 'third' : step === 6 ? 'fifth' : step === 10 ? 'color' : 'third';
+      let clFreq = NOTE_FREQ[chord[counterSlot]];
+      while (clFreq < 145) clFreq *= 2;
+      while (clFreq > 440) clFreq *= 0.5;
+      this.synth.playClarinet(time, clFreq, 0.28, step === 0 ? 0.3 : 0.26, -0.28);
     }
   }
 }
