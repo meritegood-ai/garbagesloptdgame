@@ -16,6 +16,7 @@ import { TacticalOverlayManager } from './tacticalOverlayManager';
 import { CombatVfxPool } from './combatVfxPool';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { audioEngine } from './audioEngine';
+import { musicEngine, MusicStage } from './musicEngine';
 import {
   ALL_RUNESTONES,
   COMBO_META,
@@ -355,6 +356,8 @@ export class IronhornGameEngine {
   private frameId = 0;
   private lastFrameTs = 0;
   private disposed = false;
+  private lastMusicStage: MusicStage = 'pastoral';
+  private lastMusicPaused: boolean | null = null;
 
   constructor(container: HTMLElement, callbacks: EngineCallbacks) {
     this.container = container;
@@ -494,6 +497,8 @@ export class IronhornGameEngine {
     if (!this.isSoftwareGl) {
       this.renderer.compile(this.scene, this.camera);
     }
+    this.lastMusicStage = 'pastoral';
+    musicEngine.setActiveLevel(this.currentLevelId);
   }
 
   private initLanes(): void {
@@ -801,6 +806,7 @@ export class IronhornGameEngine {
   };
 
   private handlePointerDown = (e: PointerEvent): void => {
+    musicEngine.unlockAndStartIfLevel1();
     if (e.button === 2) {
       this.isRightDragging = true;
       this.lastPointerX = e.clientX;
@@ -914,6 +920,7 @@ export class IronhornGameEngine {
       return;
     }
     this.keysDown.add(e.code);
+    musicEngine.unlockAndStartIfLevel1();
 
     if (e.code === 'Space') {
       e.preventDefault();
@@ -1003,12 +1010,14 @@ export class IronhornGameEngine {
   }
 
   public setPreviewArchetype(archetype: TowerArchetype | null): void {
+    musicEngine.unlockAndStartIfLevel1();
     this.previewArchetype = archetype;
     this.updateSelectionVisuals();
     this.emitHudSnapshot();
   }
 
   public selectPad(padId: string | null): void {
+    musicEngine.unlockAndStartIfLevel1();
     this.selectedPadId = padId;
     if (padId !== null) this.pinnedEnemyId = null;
     this.previewArchetype = null;
@@ -1160,28 +1169,34 @@ export class IronhornGameEngine {
 
   public togglePause(): void {
     this.isPaused = !this.isPaused;
+    musicEngine.unlockAndStartIfLevel1();
+    this.syncMusicPaused(this.isPaused);
     audioEngine.playUiClick();
     this.emitHudSnapshot();
   }
 
   public setTimeScale(scale: 1 | 2 | 3): void {
+    musicEngine.unlockAndStartIfLevel1();
     this.timeScale = scale;
     audioEngine.playUiClick();
     this.emitHudSnapshot();
   }
 
   public toggleAutoWave(): void {
+    musicEngine.unlockAndStartIfLevel1();
     this.autoWave = !this.autoWave;
     audioEngine.playUiClick();
     this.emitHudSnapshot();
   }
 
   public toggleMute(): void {
+    musicEngine.unlockAndStartIfLevel1();
     audioEngine.setMuted(!audioEngine.isMuted());
     this.emitHudSnapshot();
   }
 
   public callWaveEarly(): void {
+    musicEngine.unlockAndStartIfLevel1();
     if (this.phase !== GamePhase.Planning) return;
     const bonus = this.computeEarlyCallBonus();
     this.gold += bonus;
@@ -1205,6 +1220,7 @@ export class IronhornGameEngine {
   }
 
   public buildTower(padId: string, archetype: TowerArchetype): boolean {
+    musicEngine.unlockAndStartIfLevel1();
     if (this.activeTowers.has(padId)) return false;
     const pad = this.levelConfig.padMap[padId];
     if (!pad) return false;
@@ -1295,6 +1311,7 @@ export class IronhornGameEngine {
   }
 
   public upgradeTower(padId: string, branchChoice: TowerBranch = TowerBranch.None): boolean {
+    musicEngine.unlockAndStartIfLevel1();
     const tower = this.activeTowers.get(padId);
     if (!tower) return false;
     const cfg = TOWER_CONFIGS[tower.state.archetype];
@@ -1379,6 +1396,7 @@ export class IronhornGameEngine {
   }
 
   public sellTower(padId: string): void {
+    musicEngine.unlockAndStartIfLevel1();
     const tower = this.activeTowers.get(padId);
     if (!tower) return;
     const refundRate =
@@ -1413,6 +1431,7 @@ export class IronhornGameEngine {
   }
 
   public setTowerPriority(padId: string, priority: TargetingPriority): void {
+    musicEngine.unlockAndStartIfLevel1();
     const tower = this.activeTowers.get(padId);
     if (!tower) return;
     tower.state.priority = priority;
@@ -1421,6 +1440,7 @@ export class IronhornGameEngine {
   }
 
   public selectRunestoneDraft(stone: RunestoneId): void {
+    musicEngine.unlockAndStartIfLevel1();
     if (!this.pendingDraft || !this.pendingDraft.includes(stone)) return;
     this.ownedRunestones.push(stone);
     this.pendingDraft = null;
@@ -1431,6 +1451,7 @@ export class IronhornGameEngine {
   }
 
   public socketRunestone(padId: string, stone: RunestoneId | null): void {
+    musicEngine.unlockAndStartIfLevel1();
     const tower = this.activeTowers.get(padId);
     if (!tower) return;
     // Allow swapping freely during Planning; allow socketing into an empty slot anytime
@@ -1471,6 +1492,7 @@ export class IronhornGameEngine {
   }
 
   public continueEndless(): void {
+    musicEngine.unlockAndStartIfLevel1();
     this.isEndless = true;
     this.phase = GamePhase.Planning;
     this.waveNumber = TOTAL_CAMPAIGN_WAVES + 1;
@@ -1484,6 +1506,7 @@ export class IronhornGameEngine {
   }
 
   public loadLevel(levelId: LevelId): void {
+    musicEngine.unlockAndStartIfLevel1();
     if (this.currentLevelId === levelId) return;
 
     this.currentLevelId = levelId;
@@ -1506,6 +1529,8 @@ export class IronhornGameEngine {
 
     // Reset all entities, timers, pools, and UI overlays
     this.restartGame();
+    this.lastMusicStage = 'pastoral';
+    musicEngine.setActiveLevel(this.currentLevelId);
     this.showBanner(
       this.levelConfig.mechanicTag
         ? `${this.levelConfig.shortLabel} — ${this.levelConfig.mechanicTag}`
@@ -1584,6 +1609,10 @@ export class IronhornGameEngine {
     this.updateSelectionVisuals();
     this.lastOverlayHadContent = false;
     this.callbacks.onOverlaysUpdate([], [], null, null);
+    this.lastMusicStage = 'pastoral';
+    this.lastMusicPaused = false;
+    musicEngine.setActiveLevel(this.currentLevelId);
+    musicEngine.setPaused(false);
     this.emitHudSnapshot();
   }
 
@@ -1670,6 +1699,7 @@ export class IronhornGameEngine {
     this.spawnQueue.sort((a, b) => a.spawnTime - b.spawnTime);
 
     audioEngine.playWaveHorn();
+    this.syncMusicStage();
     this.showBanner(`Wave ${wave.waveNumber}: ${wave.title}`);
     this.eventBus.emit('wave_started', { wave: wave.waveNumber, earlyBonus });
     this.emitHudSnapshot();
@@ -2444,11 +2474,13 @@ export class IronhornGameEngine {
     if (this.disposed) return;
     if (typeof document !== 'undefined' && document.hidden) {
       audioEngine.setPaused(true);
+      this.syncMusicPaused(true);
       this.lastFrameTs = performance.now();
       this.frameId = requestAnimationFrame(this.tick);
       return;
     }
     audioEngine.setPaused(this.isPaused);
+    this.syncMusicPaused(this.isPaused);
 
     const now = performance.now();
     const realDt = Math.min(0.05, (now - this.lastFrameTs) / 1000);
@@ -2639,6 +2671,43 @@ export class IronhornGameEngine {
     }
   }
 
+  private syncMusicPaused(paused: boolean): void {
+    if (this.lastMusicPaused === paused) return;
+    this.lastMusicPaused = paused;
+    musicEngine.setPaused(paused);
+  }
+
+  private syncMusicStage(): void {
+    if (this.phase === GamePhase.Victory || this.phase === GamePhase.Defeat) return;
+    let hasBoss = false;
+    for (let i = 0; i < this.activeEnemies.length; i++) {
+      const e = this.activeEnemies[i];
+      if (e.alive && e.isBoss) {
+        hasBoss = true;
+        break;
+      }
+    }
+    let nextStage: MusicStage;
+    if (
+      hasBoss ||
+      this.lives <= 5 ||
+      (this.phase === GamePhase.Combat && this.waveNumber >= 8) ||
+      this.waveNumber > 8
+    ) {
+      nextStage = 'warfare';
+    } else if ((this.phase === GamePhase.Combat && this.waveNumber >= 3) || this.waveNumber > 3) {
+      nextStage = 'skirmish';
+    } else if (this.phase === GamePhase.Combat || this.waveNumber > 1) {
+      nextStage = 'clash';
+    } else {
+      nextStage = 'pastoral';
+    }
+    if (nextStage !== this.lastMusicStage) {
+      this.lastMusicStage = nextStage;
+      musicEngine.setStage(nextStage);
+    }
+  }
+
   private stepSimulation(dt: number): void {
     this.simTime += dt;
 
@@ -2802,6 +2871,7 @@ export class IronhornGameEngine {
 
         if (this.lives <= 0) {
           this.phase = GamePhase.Defeat;
+          musicEngine.playCadence('defeat');
           this.emitHudSnapshot();
           return;
         }
@@ -2942,6 +3012,8 @@ export class IronhornGameEngine {
     // Sweep enemies killed by towers, runes, or projectiles before wave-clear check & render
     this.sweepDeadEnemies();
 
+    this.syncMusicStage();
+
     // 6. Check Wave Completion
     if (
       this.phase === GamePhase.Combat &&
@@ -2977,6 +3049,7 @@ export class IronhornGameEngine {
 
     if (!this.isEndless && this.waveNumber >= TOTAL_CAMPAIGN_WAVES) {
       this.phase = GamePhase.Victory;
+      musicEngine.playCadence('victory');
       this.emitHudSnapshot();
       return;
     }
@@ -3652,6 +3725,7 @@ export class IronhornGameEngine {
 
     this.eventBus.clear();
     audioEngine.dispose();
+    musicEngine.dispose();
     this.enemyInstancedRenderer?.dispose();
     this.towerInstancedRenderer?.dispose();
     this.tacticalOverlays?.dispose();

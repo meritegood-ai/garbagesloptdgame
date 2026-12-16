@@ -95,9 +95,9 @@ const _unitScale = new THREE.Vector3(1, 1, 1);
 const _euler = new THREE.Euler(0, 0, 0, 'YXZ');
 const _localEuler = new THREE.Euler(0, 0, 0, 'YXZ');
 const _col = new THREE.Color();
-const _frostRimeColor = new THREE.Color(0x9be7ff);
+const _frostRimeColor = new THREE.Color(0xb2f0ff);
 const _wardRimColor = new THREE.Color(0xc4b5fd);
-const _hitFlashColor = new THREE.Color(0xfff1d6);
+const _hitFlashColor = new THREE.Color(0xfff4de);
 const _wardShellColor = new THREE.Color(0xa78bfa);
 
 const ARCHETYPE_SPECS: Record<EnemyArchetype, ArchetypeRenderSpec> = {
@@ -365,6 +365,7 @@ export class EnemyInstancedRenderer {
   private ragdolls: RagdollSlot[] = [];
   private maxRagdolls = MAX_ACTIVE_RAGDOLLS;
   private elapsedTime = 0;
+  private knockoutSeq = 0;
 
   constructor(scene: THREE.Scene, maxAnisotropy = 8) {
     this.rigs = buildAllEnemyPartRigs();
@@ -440,10 +441,10 @@ export class EnemyInstancedRenderer {
         archetype: EnemyArchetype.GoblinSkirmisher,
         pos: new THREE.Vector3(),
         vel: new THREE.Vector3(),
-        rot: new THREE.Euler(),
+        rot: new THREE.Euler(0, 0, 0, 'YXZ'),
         angVel: new THREE.Vector3(),
         age: 0,
-        maxAge: 1.5,
+        maxAge: 1.55,
         scale: 1,
         groundY: 0.15,
       });
@@ -506,10 +507,37 @@ export class EnemyInstancedRenderer {
     } else {
       _pos.normalize();
     }
-    const impulse = spec.locomotion === 'troll' ? 2.6 : 4.4;
-    slot.vel.set(_pos.x * impulse, spec.isAerial ? -0.8 : 2.9, _pos.z * impulse);
-    slot.rot.set(0, Math.atan2(_pos.x, _pos.z), 0);
-    slot.angVel.set(5.2, 2.8, -4.1);
+
+    let impulse = 4.5;
+    let upwardPop = 3.2;
+    if (spec.locomotion === 'troll') {
+      impulse = 2.9;
+      upwardPop = 2.4;
+    } else if (spec.locomotion === 'march') {
+      impulse = 3.9;
+      upwardPop = 2.9;
+    } else if (spec.locomotion === 'stalk') {
+      impulse = 4.2;
+      upwardPop = 3.1;
+    } else if (spec.locomotion === 'wyvern') {
+      impulse = 4.5;
+      upwardPop = -0.6;
+    } else {
+      impulse = 4.8;
+      upwardPop = 3.35;
+    }
+
+    const seq = this.knockoutSeq++;
+    const sideSign = (seq & 1) === 0 ? 1 : -1;
+    const spinSign = (seq & 2) === 0 ? 1 : -1;
+
+    slot.vel.set(_pos.x * impulse, upwardPop, _pos.z * impulse);
+    slot.rot.set(0, Math.atan2(_pos.x, _pos.z), 0, 'YXZ');
+    slot.angVel.set(
+      -(5.4 + (seq % 3) * 0.9),
+      spinSign * (2.6 + (seq % 4) * 0.45),
+      sideSign * (3.5 + (seq % 3) * 0.65),
+    );
     slot.age = 0;
     slot.maxAge = 1.55;
   }
@@ -523,13 +551,13 @@ export class EnemyInstancedRenderer {
   ): THREE.Color {
     _col.setHex(baseHex);
     if (chillRatio > 0) {
-      _col.lerp(_frostRimeColor, 0.54 * chillRatio);
+      _col.lerp(_frostRimeColor, 0.6 * chillRatio);
     }
     if (hasWard) {
-      _col.lerp(_wardRimColor, 0.22 + 0.1 * wardPulse);
+      _col.lerp(_wardRimColor, 0.2 + 0.12 * wardPulse);
     }
     if (hitFlinch > 0) {
-      _col.lerp(_hitFlashColor, 0.65 * hitFlinch);
+      _col.lerp(_hitFlashColor, 0.78 * hitFlinch);
     }
     return _col;
   }
@@ -574,14 +602,15 @@ export class EnemyInstancedRenderer {
   }
 
   public update(enemies: EnemyRenderSample[], dt: number): void {
-    this.elapsedTime += dt;
+    const stepDt = Math.min(Math.max(dt, 0), 0.1);
+    this.elapsedTime += stepDt;
 
     for (let p = 0; p < this.poolList.length; p++) {
       this.poolList[p].count = 0;
     }
     let wardCount = 0;
 
-    // 1. Active Enemies (Procedural Articulated Locomotion)
+    // 1. Active Enemies (Procedural Articulated Locomotion & Combat Reactions)
     for (let i = 0; i < enemies.length; i++) {
       const e = enemies[i];
       const pool = this.pools.get(e.archetype);
@@ -594,16 +623,33 @@ export class EnemyInstancedRenderer {
       const sinYaw = Math.sin(yaw);
       const cosYaw = Math.cos(yaw);
 
-      const chillRatio = e.chillRatio ?? 0;
+      const chillRatio = Math.max(0, Math.min(1, e.chillRatio ?? 0));
       const hasWard = e.hasWard ?? false;
-      const hitFlinch = e.hitFlinch ?? 0;
-      const turnLean = e.turnLean ?? 0;
+      const wardRatio = Math.max(0, Math.min(1, e.wardRatio ?? 1));
+      const hitFlinch = Math.max(0, Math.min(1, e.hitFlinch ?? 0));
+      const rawTurnLean = Math.max(-0.42, Math.min(0.42, e.turnLean ?? 0));
+      const bankLean = -rawTurnLean * (1.0 - 0.18 * Math.abs(rawTurnLean));
       const stunned = e.stunned ?? false;
-      const wardPulse = hasWard ? 0.5 + 0.5 * Math.sin(this.elapsedTime * 5.0 + e.id) : 0;
+      const wardPulse = hasWard ? 0.5 + 0.5 * Math.sin(this.elapsedTime * 5.2 + e.id) : 0;
 
-      // Hit-flinch physical recoil & squash/stretch
-      const flinchPitch = -0.32 * hitFlinch;
-      const stunRoll = stunned ? Math.sin(this.elapsedTime * 11.0 + e.id) * 0.09 : 0;
+      // Combat & Status Reactions
+      const flinchDir = (e.id & 1) === 0 ? 1 : -1;
+      const flinchPitch = -0.36 * hitFlinch;
+      const flinchTwist = flinchDir * 0.24 * hitFlinch;
+      const flinchRoll = -flinchDir * 0.11 * hitFlinch;
+
+      const shiverRoll =
+        chillRatio > 0 ? Math.sin(this.elapsedTime * 34.0 + e.id * 2.13) * 0.032 * chillRatio : 0;
+      const shiverYaw =
+        chillRatio > 0 ? Math.cos(this.elapsedTime * 29.0 + e.id * 1.37) * 0.025 * chillRatio : 0;
+
+      const stunSwayRoll = stunned ? Math.sin(this.elapsedTime * 4.6 + e.id * 1.7) * 0.22 : 0;
+      const stunSwayPitch = stunned ? 0.18 + Math.sin(this.elapsedTime * 3.1 + e.id) * 0.075 : 0;
+      const stunSwayYaw = stunned ? Math.sin(this.elapsedTime * 2.8 + e.id * 0.9) * 0.16 : 0;
+      const stunHeadPitch = stunned ? 0.34 + Math.sin(this.elapsedTime * 4.1 + e.id) * 0.065 : 0;
+      const stunHeadRoll = stunned ? Math.sin(this.elapsedTime * 4.6 + e.id * 1.7 + 0.75) * 0.28 : 0;
+      const stunArmDroop = stunned ? 0.26 : 0;
+
       const sx = s * (1 + 0.08 * hitFlinch);
       const sy = s * (1 - 0.07 * hitFlinch);
       const sz = s * (1 + 0.06 * hitFlinch);
@@ -612,97 +658,227 @@ export class EnemyInstancedRenderer {
       let legRPitch = 0;
       let legLRoll = 0;
       let legRRoll = 0;
+      let legLYawOff = 0;
+      let legRYawOff = 0;
+      let legLLiftY = 0;
+      let legRLiftY = 0;
+
       let armLPitch = 0;
       let armRPitch = 0;
       let armLRoll = 0;
       let armRRoll = 0;
+      let armLYawOff = 0;
+      let armRYawOff = 0;
+      let armBobFactor = 0.85;
+
       let torsoPitch = 0;
-      let torsoRoll = turnLean + stunRoll;
+      let torsoRoll = 0;
       let torsoYawOff = 0;
       let headPitch = 0;
+      let headRoll = 0;
       let headYawOff = 0;
       let bobY = 0;
 
       const strideScale = stunned ? 0.08 : 1.0;
 
       if (spec.locomotion === 'scurry') {
-        const p = e.phase * 1.45;
-        const stride = Math.sin(p) * 0.78 * strideScale;
-        bobY = Math.abs(Math.cos(p)) * 0.085 * s * strideScale;
-        torsoPitch = 0.28 + Math.sin(p * 2) * 0.04 * strideScale;
-        torsoRoll += Math.cos(p) * 0.09 * strideScale;
-        legLPitch = -stride;
-        legRPitch = stride;
-        armLPitch = stride * 0.85 - 0.15;
-        armRPitch = -stride * 0.85 - 0.15;
-        headPitch = -0.14;
-        headYawOff = Math.sin(p * 0.5) * 0.14 * strideScale;
+        const p = e.phase * 1.48;
+        const s1 = Math.sin(p);
+        const c1 = Math.cos(p);
+        const s2 = Math.sin(p * 2);
+        const strideL = (s1 + 0.2 * s2) * 0.78 * strideScale;
+        const strideR = (s1 - 0.2 * s2) * 0.78 * strideScale;
+        const pitchBob = s2 * 0.055 * strideScale;
+
+        bobY = Math.pow(Math.abs(c1), 0.72) * 0.085 * s * strideScale;
+        torsoPitch = 0.28 + pitchBob;
+        torsoYawOff = s1 * 0.13 * strideScale;
+        torsoRoll = bankLean * 1.1 + c1 * 0.095 * strideScale;
+
+        legLPitch = -strideL;
+        legRPitch = strideR;
+        legLLiftY = Math.pow(Math.max(0, c1), 0.75) * 0.032 * s * strideScale;
+        legRLiftY = Math.pow(Math.max(0, -c1), 0.75) * 0.032 * s * strideScale;
+        legLYawOff = -torsoYawOff * 0.25;
+        legRYawOff = -torsoYawOff * 0.25;
+
+        armLPitch = strideR * 0.86 - 0.16;
+        armRPitch = -strideL * 0.86 - 0.16;
+        armLYawOff = torsoYawOff * 0.55;
+        armRYawOff = torsoYawOff * 0.55;
+        armBobFactor = 0.8;
+
+        headPitch = -0.16 - pitchBob * 0.65;
+        headYawOff = -torsoYawOff * 0.75 + Math.sin(p * 0.5) * 0.08 * strideScale;
+        headRoll = torsoRoll * 0.45;
       } else if (spec.locomotion === 'march') {
-        const p = e.phase * 0.85;
-        const stride = Math.sin(p) * 0.52 * strideScale;
-        bobY = Math.abs(Math.cos(p)) * 0.045 * s * strideScale;
-        torsoPitch = 0.1 + Math.sin(p * 2) * 0.025 * strideScale;
-        torsoRoll += Math.cos(p) * 0.04 * strideScale;
-        legLPitch = -stride;
-        legRPitch = stride;
-        armLPitch = stride * 0.78;
-        armRPitch = -stride * 0.45 - 0.18;
-        headPitch = -0.04;
+        const p = e.phase * 0.88;
+        const s1 = Math.sin(p);
+        const c1 = Math.cos(p);
+        const s2 = Math.sin(p * 2);
+        const strideL = (s1 + 0.18 * s2) * 0.54 * strideScale;
+        const strideR = (s1 - 0.18 * s2) * 0.54 * strideScale;
+        const pitchBob = s2 * 0.03 * strideScale;
+
+        bobY = Math.pow(Math.abs(c1), 0.62) * 0.05 * s * strideScale;
+        torsoPitch = 0.11 + pitchBob;
+        torsoYawOff = s1 * 0.085 * strideScale;
+        torsoRoll = bankLean * 0.72 + c1 * 0.045 * strideScale;
+
+        legLPitch = -strideL;
+        legRPitch = strideR;
+        legLLiftY = Math.pow(Math.max(0, c1), 0.7) * 0.032 * s * strideScale;
+        legRLiftY = Math.pow(Math.max(0, -c1), 0.7) * 0.032 * s * strideScale;
+        legLYawOff = -torsoYawOff * 0.25;
+        legRYawOff = -torsoYawOff * 0.25;
+
+        armLPitch = strideR * 0.78;
+        armRPitch = -strideL * 0.4 - 0.2;
+        armLYawOff = torsoYawOff * 0.5;
+        armRYawOff = torsoYawOff * 0.35;
+        armBobFactor = 0.82;
+
+        headPitch = -0.05 - pitchBob * 0.65;
+        headYawOff = -torsoYawOff * 0.7;
+        headRoll = torsoRoll * 0.42;
       } else if (spec.locomotion === 'troll') {
         const p = e.phase * 0.58;
-        const stride = Math.sin(p) * 0.44 * strideScale;
-        bobY = Math.pow(Math.abs(Math.cos(p)), 0.7) * 0.075 * s * strideScale;
-        torsoPitch = 0.18 + Math.sin(p * 2) * 0.03 * strideScale;
-        torsoRoll += Math.cos(p) * 0.11 * strideScale;
-        torsoYawOff = Math.sin(p) * 0.06 * strideScale;
-        legLPitch = -stride;
-        legRPitch = stride;
-        armLPitch = stride * 0.72 - 0.12;
-        armRPitch = -stride * 0.52 - 0.12;
-        headPitch = -0.08;
+        const s1 = Math.sin(p);
+        const c1 = Math.cos(p);
+        const s2 = Math.sin(p * 2);
+        const strideL = (s1 + 0.24 * s2) * 0.45 * strideScale;
+        const strideR = (s1 - 0.24 * s2) * 0.45 * strideScale;
+        const pitchBob = s2 * 0.04 * strideScale;
+
+        bobY = Math.pow(Math.abs(c1), 0.52) * 0.085 * s * strideScale;
+        torsoPitch = 0.18 + pitchBob;
+        torsoYawOff = s1 * 0.11 * strideScale;
+        torsoRoll = bankLean * 0.62 + c1 * 0.12 * strideScale;
+
+        legLPitch = -strideL;
+        legRPitch = strideR;
+        legLLiftY = Math.pow(Math.max(0, c1), 0.65) * 0.042 * s * strideScale;
+        legRLiftY = Math.pow(Math.max(0, -c1), 0.65) * 0.042 * s * strideScale;
+        legLYawOff = -torsoYawOff * 0.3;
+        legRYawOff = -torsoYawOff * 0.3;
+
+        // Heavy maul & buckler lag behind torso swing
+        const armLag = Math.sin(p - 0.28) * 0.45 * strideScale;
+        armLPitch = armLag * 0.74 - 0.12;
+        armRPitch = -armLag * 0.52 - 0.12;
+        armLYawOff = torsoYawOff * 0.45;
+        armRYawOff = torsoYawOff * 0.4;
+        armBobFactor = 0.74;
+
+        headPitch = -0.09 - pitchBob * 0.65;
+        headYawOff = -torsoYawOff * 0.65;
+        headRoll = torsoRoll * 0.4;
       } else if (spec.locomotion === 'stalk') {
-        const p = e.phase * 0.92;
-        const stride = Math.sin(p) * 0.42 * strideScale;
-        bobY = (0.025 + Math.sin(p * 2) * 0.025) * s * strideScale;
-        torsoPitch = 0.08;
-        torsoRoll += Math.cos(p) * 0.04 * strideScale;
-        legLPitch = -stride;
-        legRPitch = stride;
-        armLPitch = stride * 0.36 - 0.14;
-        armRPitch = -stride * 0.72;
+        const p = e.phase * 0.94;
+        const s1 = Math.sin(p);
+        const c1 = Math.cos(p);
+        const s2 = Math.sin(p * 2);
+        const c2 = Math.cos(p * 2);
+        const strideL = (s1 + 0.15 * s2) * 0.43 * strideScale;
+        const strideR = (s1 - 0.15 * s2) * 0.43 * strideScale;
+        const pitchBob = s2 * 0.022 * strideScale;
+
+        bobY = (0.02 + 0.028 * (0.5 * (1 + c2))) * s * strideScale;
+        torsoPitch = 0.08 + pitchBob;
+        torsoYawOff = s1 * 0.075 * strideScale;
+        torsoRoll = bankLean * 0.85 + c1 * 0.042 * strideScale;
+
+        legLPitch = -strideL;
+        legRPitch = strideR;
+        legLLiftY = Math.pow(Math.max(0, c1), 0.75) * 0.024 * s * strideScale;
+        legRLiftY = Math.pow(Math.max(0, -c1), 0.75) * 0.024 * s * strideScale;
+        legLYawOff = -torsoYawOff * 0.22;
+        legRYawOff = -torsoYawOff * 0.22;
+
+        armLPitch = strideR * 0.34 - 0.15;
+        armRPitch = -strideL * 0.72;
+        armLYawOff = torsoYawOff * 0.4;
+        armRYawOff = torsoYawOff * 0.55;
+        armBobFactor = 0.85;
+
+        headPitch = -0.03 - pitchBob * 0.7;
+        headYawOff = -torsoYawOff * 0.8;
+        headRoll = torsoRoll * 0.4;
       } else if (spec.locomotion === 'wyvern') {
         const p = e.phase * 1.65;
-        const flap = Math.sin(p) * 0.54 * (stunned ? 0.35 : 1.0);
-        bobY = -Math.cos(p) * 0.14 * s * (stunned ? 0.35 : 1.0);
-        torsoPitch = Math.sin(p) * 0.1 * (stunned ? 0.35 : 1.0);
-        torsoRoll = turnLean * 1.45 + stunRoll;
+        const wingScale = stunned ? 0.35 : 1.0;
+        const flap = (Math.sin(p) + 0.24 * Math.sin(p * 2)) * 0.52 * wingScale;
+
+        bobY = (-Math.cos(p) * 0.14 - 0.032 * Math.cos(p * 2)) * s * wingScale;
+        torsoPitch = Math.sin(p - 0.22) * 0.11 * wingScale;
+        torsoYawOff = Math.sin(p * 0.5) * 0.045 * wingScale;
+        torsoRoll = bankLean * 1.65;
+
         armLRoll = flap;
         armRRoll = -flap;
-        armLPitch = 0.06 * Math.cos(p);
-        armRPitch = 0.06 * Math.cos(p);
-        legLPitch = 0.12 + Math.sin(p) * 0.1;
-        legRPitch = 0.12 + Math.sin(p) * 0.1;
-        headPitch = -torsoPitch * 0.55;
+        armLPitch = 0.07 * Math.cos(p) * wingScale;
+        armRPitch = 0.07 * Math.cos(p) * wingScale;
+        armLYawOff = torsoYawOff * 0.5;
+        armRYawOff = torsoYawOff * 0.5;
+        armBobFactor = 1.0;
+
+        legLPitch = 0.14 + Math.sin(p - 0.35) * 0.1 * wingScale;
+        legRPitch = 0.14 + Math.sin(p - 0.35) * 0.1 * wingScale;
+        legLYawOff = torsoYawOff * 0.4;
+        legRYawOff = torsoYawOff * 0.4;
+
+        headPitch = -torsoPitch * 0.68;
+        headYawOff = -torsoYawOff * 0.82;
+        headRoll = torsoRoll * 0.38;
       } else {
         // Spider / Broodling alternating arachnid scuttle
         const mult = e.archetype === EnemyArchetype.Broodling ? 1.85 : 1.35;
         const p = e.phase * mult;
-        const swing = Math.sin(p) * 0.28 * strideScale;
-        const lift = Math.cos(p) * 0.13 * strideScale;
-        bobY = Math.abs(Math.sin(p * 2)) * 0.03 * s * strideScale;
-        torsoPitch = Math.sin(p * 2) * 0.04 * strideScale;
-        torsoRoll += Math.cos(p) * 0.05 * strideScale;
+        const s1 = Math.sin(p);
+        const c1 = Math.cos(p);
+        const s2 = Math.sin(p * 2);
+        const swingA = (s1 + 0.2 * s2) * 0.26 * strideScale;
+        const swingB = (-s1 + 0.2 * s2) * 0.26 * strideScale;
+        const lift = c1 * 0.15 * strideScale;
+
+        bobY = Math.pow(Math.abs(s2), 0.72) * 0.034 * s * strideScale;
+        torsoPitch = s2 * 0.045 * strideScale;
+        torsoYawOff = s1 * 0.075 * strideScale;
+        torsoRoll = bankLean * 0.9 + c1 * 0.055 * strideScale;
+
         // Front-left & rear-right step together; front-right & rear-left opposite
-        armLPitch = swing;
-        legRPitch = swing;
-        armRPitch = -swing;
-        legLPitch = -swing;
+        armLPitch = swingA;
+        legRPitch = swingA;
+        armRPitch = swingB;
+        legLPitch = swingB;
+
+        armLYawOff = -swingA * 0.85;
+        legRYawOff = swingA * 0.85;
+        armRYawOff = swingB * 0.85;
+        legLYawOff = -swingB * 0.85;
+
         armLRoll = Math.max(0, lift);
         legRRoll = -Math.max(0, lift);
         armRRoll = -Math.max(0, -lift);
         legLRoll = Math.max(0, -lift);
-        headPitch = Math.sin(p * 2) * 0.06 * strideScale;
+        armBobFactor = 0.22;
+
+        headPitch = -torsoPitch * 0.55;
+        headYawOff = -torsoYawOff * 0.75;
+        headRoll = torsoRoll * 0.45;
       }
+
+      // Combine locomotion with combat/status reactions
+      const finalTorsoPitch = torsoPitch + flinchPitch + stunSwayPitch;
+      const finalTorsoYaw = yaw + torsoYawOff + flinchTwist + shiverYaw + stunSwayYaw;
+      const finalTorsoRoll = torsoRoll + flinchRoll + shiverRoll + stunSwayRoll;
+
+      const finalHeadPitch = headPitch + flinchPitch * 0.95 + stunHeadPitch;
+      const finalHeadYaw = yaw + headYawOff - flinchTwist * 0.45 + shiverYaw * 1.2 + stunSwayYaw * 0.7;
+      const finalHeadRoll = headRoll + flinchRoll * 0.65 + shiverRoll * 1.25 + stunHeadRoll;
+
+      const armRollCarry = spec.isAerial ? finalTorsoRoll * 0.45 : finalTorsoRoll * 0.35;
+      const armPitchFlair = flinchPitch * 0.65 + stunArmDroop;
 
       const piv = spec.pivots;
       const baseX = e.position.x;
@@ -721,9 +897,9 @@ export class EnemyInstancedRenderer {
         baseX,
         baseY + piv.torsoY * s + bobY,
         baseZ,
-        torsoPitch + flinchPitch,
-        yaw + torsoYawOff,
-        torsoRoll,
+        finalTorsoPitch,
+        finalTorsoYaw,
+        finalTorsoRoll,
         sx,
         sy,
         sz,
@@ -734,9 +910,9 @@ export class EnemyInstancedRenderer {
         headX,
         baseY + piv.headY * s + bobY,
         headZ,
-        headPitch + flinchPitch * 0.8,
-        yaw + headYawOff,
-        torsoRoll * 0.65,
+        finalHeadPitch,
+        finalHeadYaw,
+        finalHeadRoll,
         sx,
         sy,
         sz,
@@ -745,11 +921,11 @@ export class EnemyInstancedRenderer {
         pool.armL,
         idx,
         baseX,
-        baseY + piv.armY * s + (spec.locomotion === 'spider' ? bobY * 0.2 : bobY),
+        baseY + piv.armY * s + bobY * armBobFactor,
         baseZ,
-        armLPitch + flinchPitch * 0.6,
-        yaw + torsoYawOff * 0.5,
-        spec.isAerial ? armLRoll + torsoRoll * 0.45 : armLRoll + torsoRoll * 0.4 + 0.16 * hitFlinch,
+        armLPitch + armPitchFlair,
+        yaw + armLYawOff + flinchTwist * 0.55 + stunSwayYaw * 0.5,
+        armLRoll + armRollCarry + 0.18 * hitFlinch + shiverRoll * 0.9,
         sx,
         sy,
         sz,
@@ -758,11 +934,11 @@ export class EnemyInstancedRenderer {
         pool.armR,
         idx,
         baseX,
-        baseY + piv.armY * s + (spec.locomotion === 'spider' ? bobY * 0.2 : bobY),
+        baseY + piv.armY * s + bobY * armBobFactor,
         baseZ,
-        armRPitch + flinchPitch * 0.6,
-        yaw + torsoYawOff * 0.5,
-        spec.isAerial ? armRRoll + torsoRoll * 0.45 : armRRoll + torsoRoll * 0.4 - 0.16 * hitFlinch,
+        armRPitch + armPitchFlair,
+        yaw + armRYawOff + flinchTwist * 0.55 + stunSwayYaw * 0.5,
+        armRRoll + armRollCarry - 0.18 * hitFlinch - shiverRoll * 0.9,
         sx,
         sy,
         sz,
@@ -771,11 +947,11 @@ export class EnemyInstancedRenderer {
         pool.legL,
         idx,
         baseX,
-        baseY + piv.legY * s + (spec.isAerial ? bobY : 0),
+        baseY + piv.legY * s + (spec.isAerial ? bobY : legLLiftY),
         baseZ,
         legLPitch,
-        yaw,
-        legLRoll + (spec.isAerial ? torsoRoll * 0.5 : 0),
+        yaw + legLYawOff,
+        legLRoll + (spec.isAerial ? finalTorsoRoll * 0.5 : 0),
         sx,
         sy,
         sz,
@@ -784,11 +960,11 @@ export class EnemyInstancedRenderer {
         pool.legR,
         idx,
         baseX,
-        baseY + piv.legY * s + (spec.isAerial ? bobY : 0),
+        baseY + piv.legY * s + (spec.isAerial ? bobY : legRLiftY),
         baseZ,
         legRPitch,
-        yaw,
-        legRRoll + (spec.isAerial ? torsoRoll * 0.5 : 0),
+        yaw + legRYawOff,
+        legRRoll + (spec.isAerial ? finalTorsoRoll * 0.5 : 0),
         sx,
         sy,
         sz,
@@ -820,17 +996,21 @@ export class EnemyInstancedRenderer {
         this.applyPartTint(spec.tints.legR, chillRatio, hasWard, wardPulse, hitFlinch),
       );
 
-      // Dark Ward arcane rim shell
+      // Dark Ward arcane rim shell with subtle pulsing scale & strength modulation
       if (hasWard && wardCount < MAX_TOTAL_WARDED) {
-        const wr = piv.wardRadius * s * (1 + 0.045 * Math.sin(this.elapsedTime * 5.5 + e.id));
+        const wr =
+          piv.wardRadius *
+          s *
+          (0.93 + 0.07 * wardRatio) *
+          (0.97 + 0.06 * wardPulse);
         _pos.set(baseX, baseY + piv.wardY * s + bobY, baseZ);
-        _euler.set(0.25, yaw + this.elapsedTime * 0.9, 0.15, 'YXZ');
+        _euler.set(0.25, yaw + this.elapsedTime * 0.95, 0.15, 'YXZ');
         _quat.setFromEuler(_euler);
         _scale.set(wr, wr * 1.15, wr);
         _mat.compose(_pos, _quat, _scale);
         this.wardShellMesh.setMatrixAt(wardCount, _mat);
-        _col.copy(_wardShellColor);
-        if (chillRatio > 0) _col.lerp(_frostRimeColor, 0.25 * chillRatio);
+        _col.copy(_wardShellColor).multiplyScalar(0.75 + 0.35 * wardRatio + 0.12 * wardPulse);
+        if (chillRatio > 0) _col.lerp(_frostRimeColor, 0.28 * chillRatio);
         this.wardShellMesh.setColorAt(wardCount, _col);
         wardCount++;
       }
@@ -843,7 +1023,7 @@ export class EnemyInstancedRenderer {
       const pool = this.pools.get(r.archetype);
       if (!pool || pool.count >= MAX_PER_ARCHETYPE) continue;
 
-      r.age += dt;
+      r.age += stepDt;
       if (r.age >= r.maxAge) {
         r.active = false;
         continue;
@@ -853,29 +1033,38 @@ export class EnemyInstancedRenderer {
       const effScale = r.scale * spec.rigScale;
       const restY = r.groundY + 0.18 * effScale;
 
-      r.vel.y -= 15.5 * dt;
-      r.pos.addScaledVector(r.vel, dt);
+      r.vel.y -= 16.5 * stepDt;
+      r.pos.addScaledVector(r.vel, stepDt);
       if (r.pos.y <= restY) {
         r.pos.y = restY;
-        if (r.vel.y < -2.0) {
-          r.vel.y = -r.vel.y * 0.28;
+        if (r.vel.y < -1.1) {
+          r.vel.y = -r.vel.y * 0.38;
+          r.vel.x *= 0.68;
+          r.vel.z *= 0.68;
+          r.angVel.multiplyScalar(0.58);
         } else {
           r.vel.y = 0;
+          const slideDrag = Math.pow(0.035, stepDt);
+          r.vel.x *= slideDrag;
+          r.vel.z *= slideDrag;
+          r.angVel.multiplyScalar(Math.pow(0.02, stepDt));
         }
-        const drag = Math.pow(0.06, dt);
-        r.vel.x *= drag;
-        r.vel.z *= drag;
-        r.angVel.multiplyScalar(drag);
       }
-      r.rot.x += r.angVel.x * dt;
-      r.rot.y += r.angVel.y * dt;
-      r.rot.z += r.angVel.z * dt;
+      r.rot.x += r.angVel.x * stepDt;
+      r.rot.y += r.angVel.y * stepDt;
+      r.rot.z += r.angVel.z * stepDt;
 
-      const sink = r.age > 1.05 ? Math.max(0.01, 1.0 - (r.age - 1.05) / 0.5) : 1.0;
-      const ragScale = effScale * sink;
+      const fadeStart = Math.max(0, r.maxAge - 0.5);
+      let fade = 1.0;
+      if (r.age > fadeStart) {
+        const t = Math.min(1, (r.age - fadeStart) / 0.5);
+        fade = 1.0 - t * t * (3.0 - 2.0 * t);
+      }
+      const ragScale = effScale * Math.max(0.005, fade);
+      _pos.set(r.pos.x, r.pos.y - (1.0 - fade) * 0.24 * effScale, r.pos.z);
       _scale.set(ragScale, ragScale, ragScale);
       _quat.setFromEuler(r.rot);
-      _ragMat.compose(r.pos, _quat, _scale);
+      _ragMat.compose(_pos, _quat, _scale);
 
       const idx = pool.count++;
       const piv = spec.pivots;
@@ -889,18 +1078,19 @@ export class EnemyInstancedRenderer {
       this.writeRagdollPart(pool.legL, idx, 0, piv.legY - tY, 0, 0.48, 0, 0.22);
       this.writeRagdollPart(pool.legR, idx, 0, piv.legY - tY, 0, -0.52, 0, -0.22);
 
-      // Darken fallen corpses slightly
-      _col.setHex(spec.tints.torso).multiplyScalar(0.75);
+      // Darken & fade fallen corpses smoothly
+      const corpseShade = 0.75 * (0.45 + 0.55 * fade);
+      _col.setHex(spec.tints.torso).multiplyScalar(corpseShade);
       pool.torso.setColorAt(idx, _col);
-      _col.setHex(spec.tints.head).multiplyScalar(0.75);
+      _col.setHex(spec.tints.head).multiplyScalar(corpseShade);
       pool.head.setColorAt(idx, _col);
-      _col.setHex(spec.tints.armL).multiplyScalar(0.75);
+      _col.setHex(spec.tints.armL).multiplyScalar(corpseShade);
       pool.armL.setColorAt(idx, _col);
-      _col.setHex(spec.tints.armR).multiplyScalar(0.75);
+      _col.setHex(spec.tints.armR).multiplyScalar(corpseShade);
       pool.armR.setColorAt(idx, _col);
-      _col.setHex(spec.tints.legL).multiplyScalar(0.75);
+      _col.setHex(spec.tints.legL).multiplyScalar(corpseShade);
       pool.legL.setColorAt(idx, _col);
-      _col.setHex(spec.tints.legR).multiplyScalar(0.75);
+      _col.setHex(spec.tints.legR).multiplyScalar(corpseShade);
       pool.legR.setColorAt(idx, _col);
     }
 
@@ -932,6 +1122,7 @@ export class EnemyInstancedRenderer {
 
     this.wardShellMesh.count = wardCount;
     if (wardCount > 0) {
+      this.wardShellMat.opacity = 0.21 + 0.07 * Math.sin(this.elapsedTime * 3.8);
       this.wardShellMesh.instanceMatrix.needsUpdate = true;
       if (this.wardShellMesh.instanceColor) this.wardShellMesh.instanceColor.needsUpdate = true;
     }
@@ -940,11 +1131,23 @@ export class EnemyInstancedRenderer {
   public dispose(): void {
     for (let p = 0; p < this.poolList.length; p++) {
       const pool = this.poolList[p];
-      const parts = [pool.torso, pool.head, pool.armL, pool.armR, pool.legL, pool.legR];
-      for (let i = 0; i < parts.length; i++) {
-        parts[i].parent?.remove(parts[i]);
-        parts[i].dispose();
-      }
+      pool.torso.parent?.remove(pool.torso);
+      pool.torso.dispose();
+      pool.head.parent?.remove(pool.head);
+      pool.head.dispose();
+      pool.armL.parent?.remove(pool.armL);
+      pool.armL.dispose();
+      pool.armR.parent?.remove(pool.armR);
+      pool.armR.dispose();
+      pool.legL.parent?.remove(pool.legL);
+      pool.legL.dispose();
+      pool.legR.parent?.remove(pool.legR);
+      pool.legR.dispose();
+    }
+    this.pools.clear();
+    this.poolList.length = 0;
+    for (let i = 0; i < this.ragdolls.length; i++) {
+      this.ragdolls[i].active = false;
     }
     this.wardShellMesh.parent?.remove(this.wardShellMesh);
     this.wardShellMesh.dispose();

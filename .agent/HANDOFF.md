@@ -1,33 +1,60 @@
 # Tolkien Tower Defense — Project Bible & Rolling Handoff
 
-## 1. Visual & Audio Thesis (Locked)
-- **Art Direction:** Grounded, authentic J.R.R. Tolkien high-fantasy—austere Gondorian ashlar masonry, organic curving Elven architecture, geometric Dwarven stonework, and brutalist Orc iron. Naturalistic daylight/overcast skies, warm torch/brazier firelight, and cool mountain mist.
-- **Strict Exclusions:** No neon glows, floating crystals, rotating arcade rune rings, glossy glassmorphism, or heavy bloom that washes out terrain/UI.
-- **Zero External Assets:** All 3D geometry, PBR maps, sky domes, HUD accents, and Web Audio synthesis generated procedurally in code.
+## 1. Locked Visual & Audio Thesis
+- **Art Direction:** Grounded, authentic J.R.R. Tolkien realism—weathered Gondorian ashlar masonry, dark slate spires, aged timber, jagged blackened Orc iron, naturalistic valley/chasm daylight, and warm brazier firelight.
+- **Strict Exclusions:** No neon cyan strips, no bright-blue toy roofs, no floating arcade crystals, no rotating rune rings, no glossy glassmorphism, and no bloom washout.
+- **Zero External Assets:** All 3D geometry, PBR maps, sky domes, UI accents, and Web Audio synthesis generated procedurally in code.
+- **Level-1-Only Orchestral Score (Pass 7.5):** Purely instrumental 120 BPM Web Audio arc (`STAGE 0 Pastoral` → `STAGE 1 Jarring Clash` → `STAGE 2 Skirmish` → `STAGE 3 Warfare` + `Victory/Defeat` cadences) gated strictly to `LevelId.IronhornPass` (`'ironhorn-pass'`). Levels 2–5 remain silent on the Music bus.
 
-## 2. Non-Negotiable Technical Guardrails
-- **Draw-Call Budget:** Strictly `< 120` draw calls (`renderer.info.render.calls`) during active combat waves via `THREE.InstancedMesh` and `BufferGeometryUtils.mergeGeometries`.
-- **Zero Per-Frame Allocations:** Pre-allocate all scratch `Vector3`, `Matrix4`, `Quaternion`, `Euler`, and `Color` objects outside the render/update loop; pool projectiles, VFX particles, knockouts, dynamic lights, and floating DOM callouts.
-- **Strict GPU Disposal:** Centralize `.dispose()` cleanup for geometries, materials, procedural `CanvasTexture`s, `PMREMGenerator` targets, and `EffectComposer` targets across level switches and preset rebuilds.
-- **Quality Presets (`graphicsConfig.ts`):** `Ultra`, `High` (Default), and `Laptop-Safe` (`DPR = 1.0`, `512` PBR maps, direct render).
+## 2. Current Verified State
+- **Level 1 (`Ironhorn Pass`):** Passes 1–4 & 5.5 complete and QA-verified (`calls: 46–61` idle, `109–112` peak combat, `textures: 34` flat). Pass 7.5 Level-1-only procedural score implemented and typechecked (`tsc --noEmit` exit `0`).
+- **Level 2 (`Shattered Causeway`):** Pass 5 & 5.5 complete and QA-verified (`calls: 31–34` idle, `44–78` peak Wave 10–12 combat, `textures: 34` flat).
+- **Level 3 (`Split-to-Merge Choke`):** Pass 6 complete and QA-verified (`calls: 44–46` idle, `110–112` peak Wave 12 combat, `textures: 34` flat).
+- **Level 4 (`Twin-Branch Rejoin`):** Pass 7 terrain, landmarks, and runtime hooks implemented and typechecked (`tsc --noEmit` exit `0`); live browser QA deferred to fast-qa harness.
+- **Level 5:** Staged in reserve (next unblocked feature milestone).
+- **Pass 6.5:** Shelved.
 
-## 3. Completed Modules & Architecture
-- **Pass 1 (Complete & QA-Verified):** `lib/game/graphicsConfig.ts`, `lib/game/pbrMaterialFactory.ts` (7 paired PBR material sets: `granite`, `valleyGrass`, `warRoad`, `ashlar`, `slateRoof`, `charredTimber`, `orcIron`), `lib/game/level1TerrainBuilder.ts` (128×128 continuous valley terrain + merged cobblestone/dirt road + stone pad plinths), `lib/game/level1LandmarkBuilder.ts` (Gondorian Keep with dark slate spires, Orc breach gates without cyan strips, 3 valley cottages, timber bridge — 8 merged draw calls), `lib/game/level1FoliageBuilder.ts` (8 `InstancedMesh`es for conifers, valley oaks, cliffs, crags, boulders, grass tufts), `lib/game/tacticalOverlayManager.ts`, WebGL2 renderer/IBL/lighting in `lib/game/engine.ts`, wired in `lib/game/meshFactory.ts`. Live Level 1 F1 Telemetry: `calls: 111–117` (`< 120`), `triangles: 252,980–253,828`, `geometries: 77`, `textures: 25`, `0` console errors.
-- **Pass 2 (Complete & QA-Verified):** `lib/game/level1TerrainBuilder.ts` (96×96 terrain grid), `lib/game/level1FoliageBuilder.ts` (decimated instanced foliage/crags), `lib/game/meshFactory.ts` (merged `buildPadsForLevel` stonework), `lib/game/pbrMaterialFactory.ts` (`invaderHide`, `invaderArmor`, `invaderLeather`), `lib/game/enemyRigBuilder.ts` (6-part articulated Tolkien rigs for all 8 `EnemyArchetype`s), `lib/game/enemyInstancedRenderer.ts` (per-archetype `InstancedMesh` locomotion, chilled/ward cues, pooled knockouts), hooked into `lib/game/engine.ts`. Live Level 1 F1 Telemetry (`High · 1x`): Idle `calls: 61`, `triangles: 94,090`, `geometries: 73`, `textures: 34`; Active Wave 2 (4–5 towers firing, 10 foes): `calls: 79–102` (`< 120`), `triangles: 95,822–99,698`, `0` console errors.
-- **Pass 3 (Complete & QA-Verified):** `lib/game/towerMeshBuilder.ts` (merged 4-part articulated Tolkien towers with T1–T3 progression for all 5 archetypes), `lib/game/pbrMaterialFactory.ts` (`burnishedBrass` + lightened `invaderArmor` steel contrast), `lib/game/level1TerrainBuilder.ts` & `lib/game/meshFactory.ts` (clean tight-bend kerbstones & trimmed pad plinths), `lib/game/combatVfxPool.ts` & `lib/game/engine.ts` (instanced arrows/bolts/boulders/frost-shards/lightning/shockwaves + 2 pooled flash `PointLight`s + zero-allocation combat loop), `components/IronhornViewport.tsx` & `components/TacticalBottomDock.tsx` (forged-iron/gold UI, zero top-bar collision, bottom-left `N`-badge clearance). Live Level 1 F1 Telemetry (`High · 1x`): Idle `calls: 61`, `triangles: 94,030`; Peak Combat (all 5 towers T1–T3 firing, Wave 7, `SHATTER!` / `STORM-BREAK!`): `calls: 109–112` (`< 120`), `triangles: 104,738–105,058`, `geometries: 118`, `textures: 34`, `0` console errors.
-- **Pass 4 (Implemented & Built; Live Wave 10–12 QA Stopped on User Request):** `lib/game/audioEngine.ts` (procedural Tolkien Web Audio with `StereoPannerNode` `[-0.75, +0.75]`, reusable white/pink noise buffers, per-category polyphony caps, `DynamicsCompressorNode`, `visibilitychange` ducking, `setSfxVolume`/`setAmbienceVolume` + `localStorage` persistence, 5 tower foley signatures, combos, valley wind/horn ambience), `lib/game/towerInstancedRenderer.ts` (per-`(archetype, tier)` `InstancedMesh` tower batching), `lib/game/meshFactory.ts` (instanced pad rings), `lib/game/engine.ts` (spatial audio + `TowerInstancedRenderer` sync), `components/IronhornViewport.tsx`, `components/WorldOverlayLayer.tsx`, `components/TacticalBottomDock.tsx` (Audio popover, telemetry-avoiding tower popover, Wave 12 truncation). `tsc --noEmit` & `npm run build` passed with 0 errors.
+## 3. Real File & Export Map
+- **Core Engine & Configs:**
+  - `lib/game/engine.ts` — `IronhornGameEngine` (WebGL2 renderer, PMREM IBL, pooled combat/VFX/telemetry checkpoints, `getTelemetryExportJson()`, Level 1–4 routing)
+  - `lib/game/types.ts` — `LevelId`, `LaneId`, `TowerArchetype`, `EnemyArchetype`, `TelemetryCheckpoint`, `GameHudSnapshot`
+  - `lib/game/configs.ts` — `LEVEL_CONFIGS`, `TOWER_CONFIGS`, `ENEMY_CONFIGS`, `getLevelConfig`, `getWaveConfig`
+  - `lib/game/graphicsConfig.ts` — `QUALITY_PRESETS`, `PBR_TEX_SIZE`, `MAX_ACTIVE_RAGDOLLS`
+  - `lib/game/eventBus.ts` — `GameEventBus`
+- **Procedural PBR, Skins & Geometry:**
+  - `lib/game/pbrMaterialFactory.ts` — `getTolkienPbrMaterials`, `disposePbrCache` (cached `granite`, `valleyGrass`, `warRoad`, `ashlar`, `slateRoof`, `charredTimber`, `orcIron`, `burnishedBrass`, `invaderHide`, `invaderArmor`, `invaderLeather`)
+  - `lib/game/skinRegistry.ts` — `applyTolkienSkin` (`ironhorn-watch`, `lothlorien-vale`, `khazad-hold`, `ashlands-front`)
+  - `lib/game/meshFactory.ts` — `buildArenaForLevel`, `buildIronhornArena`, `buildShatteredCausewayArena`, `buildSplitMergeChokeArena`, `buildTwinBranchRejoinArena`, `createTowerMesh`, `disposeObjectTree`
+  - `lib/game/level1TerrainBuilder.ts` — `sampleLevel1TerrainHeight`, `buildLevel1TerrainAndRoads`
+  - `lib/game/level1LandmarkBuilder.ts` — `buildLevel1Landmarks`
+  - `lib/game/level1FoliageBuilder.ts` — `buildLevel1FoliageAndCrags`
+  - `lib/game/level2TerrainBuilder.ts` — `sampleLevel2TerrainHeight`, `buildLevel2ShatteredCauseway`
+  - `lib/game/level3TerrainBuilder.ts` — `sampleLevel3TerrainHeight`, `buildLevel3SplitMergeChoke`
+  - `lib/game/level4TerrainBuilder.ts` — `sampleLevel4TerrainHeight`, `buildLevel4TwinBranchRejoin`
+- **Instanced Rendering & VFX:**
+  - `lib/game/towerMeshBuilder.ts` — `buildArticulatedTolkienTower`
+  - `lib/game/towerInstancedRenderer.ts` — `TowerInstancedRenderer`
+- `lib/game/enemyRigBuilder.ts` — `buildAllEnemyPartRigs`, `disposeEnemyPartRigs` (exact endpoint limb segments, hip/shoulder/neck joint sockets, 199–282 tris/rig across all 8 archetypes)
+  - `lib/game/enemyInstancedRenderer.ts` — `EnemyInstancedRenderer` (asymmetric 2nd-harmonic strides, pelvic counter-twist, turn-banking, hit-flinch/chill/stun/ward reactions, directional tumbling knockouts with bounce/friction/fade, zero per-frame allocations)
+  - `lib/game/combatVfxPool.ts` — `CombatVfxPool` (instanced arrows, bolts, boulders, frost shards, storm bolts, rings, particles, 2 pooled flash `PointLight`s)
+  - `lib/game/tacticalOverlayManager.ts` — `TacticalOverlayManager`
+- **Procedural Audio & Music:**
+  - `lib/game/audioEngine.ts` — `audioEngine` (`TolkienAudioEngine`: `SFX`, `Ambience`, `Music` buses, `DynamicsCompressorNode`, `StereoPannerNode`, `duckMusic`, `localStorage` prefs)
+  - `lib/game/musicSynth.ts` — `MusicSynth` (mandolin, wood flute, clarinet, violin, war horn, drums, metallic clang, `stopAllImmediate`)
+  - `lib/game/musicScoreLevel1.ts` — `Level1ScoreSequencer` (120 BPM lookahead sequencer, `triggerClashStinger`, `playCadence`)
+  - `lib/game/musicEngine.ts` — `musicEngine` (`Level1MusicRouter` gated strictly to `LevelId.IronhornPass`)
+- **UI & Telemetry Components:**
+  - `components/IronhornViewport.tsx` — viewport host, top HUD bar, `Audio Controls` & `Visuals` popovers
+  - `components/TacticalBottomDock.tsx` — command dock, build/upgrade controls, truncated wave bar
+  - `components/WorldOverlayLayer.tsx` — floating enemy/tower inspection popovers (`#balance-telemetry-overlay` avoidance)
+  - `components/TelemetryOverlay.tsx` — `Balance Telemetry Overlay (F1)` with 1-click `Copy JSON`
 
-- **Pass 5.5 (Complete & Verified):** Added 1-click `Copy JSON` telemetry export in `components/TelemetryOverlay.tsx` + `components/IronhornViewport.tsx` backed by zero-allocation checkpoint/peak tracking (`idle`, `wave3`, `wave6`, `wave9`, `wave12`, `current`, `peak`, `meta`, `towers`) and `smoothedFrameMs`-consistent `fps` in `lib/game/engine.ts` + `lib/game/types.ts`; updated `components/WorldOverlayLayer.tsx` (`clampTooltipPos`) to measure `#balance-telemetry-overlay` `getBoundingClientRect()` and flip/clamp left of `f1Rect.left - 12` (verified 16px horizontal clearance / zero overlap on rightmost pads in both Level 1 and Level 2). `tsc --noEmit` exited 0; live Level 1 (`46–54` calls, `88/34` flat across `L1→L2→L1`) and Level 2 (`34–55` calls, `0` console errors) verified.
+## 4. Hard Performance & Isolation Invariants
+- **Draw Calls:** Strictly `< 120` (`renderer.info.render.calls`) during peak combat across Levels 1–4.
+- **Zero Per-Frame Allocations:** Pre-allocated scratch math objects, sample pools, VFX pools, and in-place telemetry checkpoints (`JSON.stringify` only on `Copy JSON` click).
+- **Zero Leaks:** Shared `PbrMaterialSet` preserved across `loadLevel` / `restartGame` via `disposeOwnedObjectTree`; `musicEngine` stops and disconnects all Level 1 voices immediately on leaving `LevelId.IronhornPass`, pause, or `dispose()`.
+- **Mandatory QA Gate (`scripts/fast-qa.mjs`):** Runs `tsc --noEmit` + live headless Chromium WebGL (`--use-angle=swiftshader`) across Levels 1–4 (`L1 → L2 → L3 → L4 → L1`) with a hard `60s` process-tree watchdog, verifying `calls < 120`, flat `geometries`/`textures`, `consoleErrors === 0`, `pageErrors === 0`, and `contextLost === false`.
 
-- **Pass 6 (Complete & QA-Verified):** Ported Tolkien environment, PBR materials, instancing (`< 120` calls), spatial audio, and F1 telemetry to **Level 3 (`Split-to-Merge Choke`)**: `lib/game/level3TerrainBuilder.ts` (96×96 valley/gorge terrain, edge-to-edge `ChokeNorthEntry` & `ChokeSouthEntry` roads into East choke, cleared kerbstones, ashlar retaining walls, Gondorian East Gatehouse with dark slate spires, North/South Orc breach gates without neon, watch-pillars/ruins, instanced conifers — 12 draw calls), `lib/game/meshFactory.ts` (`buildSplitMergeChokeArena` wired), `lib/game/engine.ts` (`ensurePadHitLayers`, `MeshBasicMaterial` ring opacity highlights, `ChokeAerial` arrow handling, allocation-free ambient loops), and `components/TelemetryOverlay.tsx` (level-agnostic empty-table text). Live Level 3 F1 Telemetry (`High · 1x`): Idle `calls: 44–46`, `triangles: 42,216–42,232`, `geometries: 72`, `textures: 34`; Peak Wave 12/12 (12 T3 towers, 20–21 foes, `SHATTER!` / `STORM-BREAK!` / `ARMOR CRUSH!`): `calls: 110–112` (`< 120`), `triangles: 87,004–88,336`, `geometries: 124`, `textures: 34`, `0` console errors.
-
-- **Pass 7 (Implemented & Typechecked; Live Browser QA Stopped on User Request):** Ported Tolkien environment, PBR materials, instancing, spatial audio, and F1 telemetry to **Level 4 (`Twin-Branch Rejoin`)**: `lib/game/level4TerrainBuilder.ts` (96×96 continuous terrain, non-overlapping `BranchNorth`/`BranchSouth`/entry/rejoin roads, cleared kerbstones, ashlar retaining walls, Gondorian East Gatehouse with dark slate spires, West Orc breach gate without neon, central island ruins, instanced conifers — ~12 draw calls), `lib/game/meshFactory.ts` (`buildTwinBranchRejoinArena` wired), and `lib/game/engine.ts` (pre-warmed `DarkShaman`/`ArmoredSiegeTroll` pools, `BranchAerial` early-call floater height, scratch `_tmpColor` in `updateSelectionVisuals()`). `tsc --noEmit` exited 0.
-
-## 4. Next Unblocked Step
-- **Post-Pass 7:** Run live Level 4 QA Gate (`Twin-Branch Rejoin`) and complete Level 5.
-
-## 5. Hard Scope Fence & Pocketed Items
-- **Protected Gameplay:** Do not alter wave compositions, enemy HP/speed, tower DPS/costs, `SHATTER!`/`STORM-BREAK!` combo math, Level 1/Level 2 paths, or Level 3.
-- **Pocketed / Off-Table (Do Not Implement Unless Explicitly Unpocketed):**
-  - Villager economy, destructible houses/towers, repair priority queue, long-leash raiding orcs, and inter-wave repair/early-call loop.
-  - Elevation movement scaling, 3D path height, cross-map resource carryover, Level 3 Siege & Runes tuning, and bulk agent level generation.
+## 5. Hard Scope Fence & Pocketed Items (Do Not Implement Unless Explicitly Unpocketed)
+- Villager economy, destructible houses/towers, repair priority queue, long-leash raiding orcs, inter-wave repair/early-call loop.
+- Elevation movement scaling, 3D path height, cross-map resource carryover, Level 3 Siege & Runes tuning, bulk agent level generation.

@@ -98,11 +98,15 @@ export function IronhornViewport() {
   const [audioMuted, setAudioMuted] = useState(false);
   const [sfxVolume, setSfxVolume] = useState(0.85);
   const [ambienceVolume, setAmbienceVolume] = useState(0.45);
+  const [musicMuted, setMusicMuted] = useState(false);
+  const [musicVolume, setMusicVolume] = useState(0.5);
 
   useEffect(() => {
     setAudioMuted(audioEngine.isMuted());
     setSfxVolume(audioEngine.getSfxVolume());
     setAmbienceVolume(audioEngine.getAmbienceVolume());
+    setMusicMuted(audioEngine.isMusicMuted());
+    setMusicVolume(audioEngine.getMusicVolume());
   }, []);
 
   useEffect(() => {
@@ -127,7 +131,11 @@ export function IronhornViewport() {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.code === 'F1') {
         e.preventDefault();
-        setShowTelemetry((v) => !v);
+        setShowTelemetry((v) => {
+          const next = !v;
+          if (next) setShowAudio(false);
+          return next;
+        });
       } else if (e.code === 'KeyH') {
         setDockCollapsed((v) => !v);
       }
@@ -257,7 +265,10 @@ export function IronhornViewport() {
             onClick={() => {
               setShowAudio((v) => {
                 const next = !v;
-                if (next) setShowVisuals(false);
+                if (next) {
+                  setShowVisuals(false);
+                  setShowTelemetry(false);
+                }
                 return next;
               });
             }}
@@ -268,7 +279,7 @@ export function IronhornViewport() {
                   ? 'bg-[#161b24] text-red-300 border-[#4a4031] hover:bg-[#1f2633]'
                   : 'bg-[#161b24] text-stone-300 hover:text-white border-[#4a4031] hover:bg-[#1f2633]'
             }`}
-            title="Audio Controls (Mute, SFX & Ambience)"
+            title="Audio Controls (Mute, Music, SFX & Ambience)"
             aria-label="Audio controls"
             aria-expanded={showAudio}
           >
@@ -292,7 +303,13 @@ export function IronhornViewport() {
             <span>Visuals</span>
           </button>
           <button
-            onClick={() => setShowTelemetry((v) => !v)}
+            onClick={() => {
+              setShowTelemetry((v) => {
+                const next = !v;
+                if (next) setShowAudio(false);
+                return next;
+              });
+            }}
             className={`flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               showTelemetry
                 ? 'bg-sky-500/20 text-sky-200 border-sky-400/50'
@@ -416,7 +433,7 @@ export function IronhornViewport() {
 
       {/* Compact Forged-Iron Audio Popover */}
       {showAudio && (
-        <div className="fixed top-14 right-3 z-30 w-64 bg-[#11151d]/96 border border-[#4a4031] rounded-lg shadow-2xl p-3 text-xs text-stone-200 space-y-3">
+        <div className="fixed top-14 right-3 z-30 w-64 max-h-[calc(100vh-14rem)] overflow-y-auto bg-[#11151d]/96 border border-[#4a4031] rounded-lg shadow-2xl p-3 text-xs text-stone-200 space-y-2.5">
           <div className="flex items-center justify-between border-b border-[#4a4031] pb-1.5">
             <span className="font-semibold text-[#f2d68b]">Audio Controls</span>
             <button
@@ -449,7 +466,50 @@ export function IronhornViewport() {
               {audioMuted ? 'Muted' : 'Active'}
             </button>
           </div>
-          <div className="space-y-1 pt-1 border-t border-[#4a4031]">
+          <div className="space-y-1.5 pt-1 border-t border-[#4a4031]">
+            <div className="flex items-center justify-between text-[11px] text-stone-400">
+              <span>Music</span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={musicMuted}
+                  aria-label="Mute music"
+                  onClick={() => {
+                    const nextMuted = !musicMuted;
+                    audioEngine.setMusicMuted(nextMuted);
+                    setMusicMuted(nextMuted);
+                    if (!nextMuted && !audioMuted) audioEngine.playUiClick();
+                  }}
+                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-semibold transition-colors cursor-pointer ${
+                    musicMuted
+                      ? 'bg-red-950/65 border-red-500/45 text-red-200 hover:bg-red-900/65'
+                      : 'bg-[#d4af37]/20 border-[#d4af37]/65 text-[#f2d68b] hover:bg-[#d4af37]/30'
+                  }`}
+                >
+                  {musicMuted ? <VolumeX className="w-2.5 h-2.5" /> : <Volume2 className="w-2.5 h-2.5" />}
+                  {musicMuted ? 'Muted' : 'On'}
+                </button>
+                <span className="font-mono tabular-nums text-[#f2d68b] w-8 text-right">
+                  {Math.round(musicVolume * 100)}%
+                </span>
+              </div>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={Math.round(musicVolume * 100)}
+              onChange={(e) => {
+                const v = Number(e.target.value) / 100;
+                audioEngine.setMusicVolume(v);
+                setMusicVolume(v);
+              }}
+              aria-label="Music volume"
+              className="w-full accent-amber-500 cursor-pointer"
+            />
+          </div>
+          <div className="space-y-1">
             <div className="flex justify-between text-[11px] text-stone-400">
               <span>SFX</span>
               <span className="font-mono tabular-nums text-[#f2d68b]">

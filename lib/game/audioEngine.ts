@@ -76,6 +76,9 @@ export class TolkienAudioEngine {
   private masterGain: GainNode | null = null;
   private sfxBus: GainNode | null = null;
   private ambienceBus: GainNode | null = null;
+  private musicBus: GainNode | null = null;
+  private musicDuckGain: GainNode | null = null;
+  private musicMidCarve: BiquadFilterNode | null = null;
   private compressor: DynamicsCompressorNode | null = null;
 
   private whiteNoiseBuffer: AudioBuffer | null = null;
@@ -93,10 +96,12 @@ export class TolkienAudioEngine {
 
   private currentSkin: TolkienSkinId = 'ironhorn-watch';
   private muted = false;
+  private musicMuted = false;
   private paused = false;
   private masterVolume = 0.75;
   private sfxVolume = 0.85;
   private ambienceVolume = 0.45;
+  private musicVolume = 0.65;
 
   private activeVoices = 0;
   private categoryVoices: Record<SoundCategory, number> = {
@@ -112,6 +117,7 @@ export class TolkienAudioEngine {
   private lastEventTs: Record<string, number> = {};
 
   private visibilityHandler: (() => void) | null = null;
+  private pauseListeners = new Set<(paused: boolean) => void>();
 
   constructor() {
     this.loadPrefs();
@@ -125,11 +131,14 @@ export class TolkienAudioEngine {
       if (!raw) return;
       const parsed = JSON.parse(raw) as Partial<{
         muted: boolean;
+        musicMuted: boolean;
         masterVolume: number;
         sfxVolume: number;
         ambienceVolume: number;
+        musicVolume: number;
       }>;
       if (typeof parsed.muted === 'boolean') this.muted = parsed.muted;
+      if (typeof parsed.musicMuted === 'boolean') this.musicMuted = parsed.musicMuted;
       if (typeof parsed.masterVolume === 'number' && Number.isFinite(parsed.masterVolume)) {
         this.masterVolume = clamp01(parsed.masterVolume);
       }
@@ -138,6 +147,9 @@ export class TolkienAudioEngine {
       }
       if (typeof parsed.ambienceVolume === 'number' && Number.isFinite(parsed.ambienceVolume)) {
         this.ambienceVolume = clamp01(parsed.ambienceVolume);
+      }
+      if (typeof parsed.musicVolume === 'number' && Number.isFinite(parsed.musicVolume)) {
+        this.musicVolume = clamp01(parsed.musicVolume);
       }
     } catch {
       // Ignore storage errors
@@ -151,9 +163,11 @@ export class TolkienAudioEngine {
         STORAGE_KEY,
         JSON.stringify({
           muted: this.muted,
+          musicMuted: this.musicMuted,
           masterVolume: this.masterVolume,
           sfxVolume: this.sfxVolume,
           ambienceVolume: this.ambienceVolume,
+          musicVolume: this.musicVolume,
         }),
       );
     } catch {
@@ -164,11 +178,16 @@ export class TolkienAudioEngine {
   private attachVisibilityListener(): void {
     if (typeof document === 'undefined' || this.visibilityHandler) return;
     this.visibilityHandler = () => {
+      const hidden = typeof document !== 'undefined' && document.hidden;
+      this.notifyPauseChange(this.paused || hidden);
       if (!this.ctx) return;
       const now = this.ctx.currentTime;
-      if (document.hidden) {
+      if (hidden) {
         if (this.ambienceBus) {
           this.ambienceBus.gain.setTargetAtTime(0, now, 0.05);
+        }
+        if (this.musicBus) {
+          this.musicBus.gain.setTargetAtTime(0, now, 0.05);
         }
         if (this.ctx.state === 'running') {
           this.ctx.suspend().catch(() => {});
@@ -176,6 +195,13 @@ export class TolkienAudioEngine {
       } else {
         if (this.ambienceBus) {
           this.ambienceBus.gain.setTargetAtTime(this.ambienceVolume, now, 0.12);
+        }
+        if (this.musicBus) {
+          this.musicBus.gain.setTargetAtTime(
+            this.musicMuted ? 0 : this.musicVolume,
+            now,
+            0.12,
+          );
         }
         if (this.ctx.state === 'suspended' && !this.paused) {
           this.ctx.resume().catch(() => {});
@@ -257,8 +283,23 @@ export class TolkienAudioEngine {
       const hidden = typeof document !== 'undefined' && document.hidden;
       this.ambienceBus.gain.value = hidden ? 0 : this.ambienceVolume;
 
+      this.musicBus = this.ctx.createGain();
+      this.musicBus.gain.value = hidden || this.musicMuted ? 0 : this.musicVolume;
+
+      this.musicDuckGain = this.ctx.createGain();
+      this.musicDuckGain.gain.value = 1.0;
+
+      this.musicMidCarve = this.ctx.createBiquadFilter();
+      this.musicMidCarve.type = 'peaking';
+      this.musicMidCarve.frequency.value = 800;
+      this.musicMidCarve.Q.value = 0.9;
+      this.musicMidCarve.gain.value = -2.5;
+
       this.sfxBus.connect(this.compressor);
       this.ambienceBus.connect(this.compressor);
+      this.musicBus.connect(this.musicDuckGain);
+      this.musicDuckGain.connect(this.musicMidCarve);
+      this.musicMidCarve.connect(this.compressor);
       this.compressor.connect(this.masterGain);
       this.masterGain.connect(this.ctx.destination);
 
@@ -446,8 +487,30 @@ export class TolkienAudioEngine {
     }
   }
 
+  public onPauseChange(cb: (paused: boolean) => void): () => void {
+    this.pauseListeners.add(cb);
+    return () => {
+      this.pauseListeners.delete(cb);
+    };
+  }
+
+  private notifyPauseChange(paused: boolean): void {
+    for (const cb of this.pauseListeners) {
+      try {
+        cb(paused);
+      } catch {
+        // Ignore listener errors
+      }
+    }
+  }
+
   public setPaused(paused: boolean): void {
+    const changed = this.paused !== paused;
     this.paused = paused;
+    if (changed) {
+      const hidden = typeof document !== 'undefined' && document.hidden;
+      this.notifyPauseChange(paused || hidden);
+    }
     if (!this.ctx) return;
     if (paused && this.ctx.state === 'running') {
       this.ctx.suspend().catch(() => {});
@@ -530,6 +593,72 @@ export class TolkienAudioEngine {
 
   public getAmbienceVolume(): number {
     return this.ambienceVolume;
+  }
+
+  public setMusicVolume(v: number): void {
+    this.musicVolume = clamp01(v);
+    if (this.musicBus && this.ctx) {
+      const hidden = typeof document !== 'undefined' && document.hidden;
+      this.musicBus.gain.setTargetAtTime(
+        hidden || this.musicMuted ? 0 : this.musicVolume,
+        this.ctx.currentTime,
+        0.04,
+      );
+    }
+    this.savePrefs();
+  }
+
+  public getMusicVolume(): number {
+    return this.musicVolume;
+  }
+
+  public setMusicMuted(m: boolean): void {
+    if (this.musicMuted === m) return;
+    this.musicMuted = m;
+    if (this.musicBus && this.ctx) {
+      const hidden = typeof document !== 'undefined' && document.hidden;
+      this.musicBus.gain.setTargetAtTime(
+        hidden || this.musicMuted ? 0 : this.musicVolume,
+        this.ctx.currentTime,
+        0.04,
+      );
+    }
+    this.savePrefs();
+  }
+
+  public isMusicMuted(): boolean {
+    return this.musicMuted;
+  }
+
+  public getMusicBus(): {
+    ctx: AudioContext;
+    musicBus: GainNode;
+    noiseBuffer: AudioBuffer;
+  } | null {
+    this.ensureContext();
+    if (!this.ctx || !this.musicBus) return null;
+    const noiseBuffer = this.whiteNoiseBuffer ?? this.pinkNoiseBuffer;
+    if (!noiseBuffer) return null;
+    return {
+      ctx: this.ctx,
+      musicBus: this.musicBus,
+      noiseBuffer,
+    };
+  }
+
+  public duckMusic(db = 3.0, holdSec = 0.35): void {
+    if (!this.ctx || !this.musicDuckGain || this.muted || this.musicMuted) return;
+    const now = this.ctx.currentTime;
+    const duckLinear = Math.pow(10, -Math.max(0, db) / 20);
+    const gainParam = this.musicDuckGain.gain;
+    const attackSec = 0.025;
+    const holdEnd = now + attackSec + Math.max(0, holdSec);
+
+    gainParam.cancelScheduledValues(now);
+    gainParam.setValueAtTime(gainParam.value, now);
+    gainParam.linearRampToValueAtTime(duckLinear, now + attackSec);
+    gainParam.setValueAtTime(duckLinear, holdEnd);
+    gainParam.setTargetAtTime(1.0, holdEnd, 0.14);
   }
 
   private computePan(worldX = 0): number {
@@ -789,6 +918,7 @@ export class TolkienAudioEngine {
 
     const voice = this.allocateVoice('horn', 0);
     if (!voice) return;
+    this.duckMusic(3.0, 0.45);
     const now = ctx.currentTime;
     const nodes: AudioNode[] = [];
 
@@ -1062,6 +1192,7 @@ export class TolkienAudioEngine {
     const nodes: AudioNode[] = [];
 
     if (combo === ComboType.Shatter) {
+      this.duckMusic(3.0, 0.35);
       // SHATTER!: Multi-band crystalline burst + percussive hit
       this.playOscVoice(ctx, voice.panner, nodes, {
         type: 'triangle',
@@ -1103,6 +1234,7 @@ export class TolkienAudioEngine {
       });
       voice.releaseOn(highCrystal, nodes);
     } else if (combo === ComboType.StormBreak) {
+      this.duckMusic(3.0, 0.35);
       // STORM-BREAK!: Band-passed noise thunderclap + descending electric arc snap
       const arc = this.playOscVoice(ctx, voice.panner, nodes, {
         type: 'sawtooth',
@@ -1288,6 +1420,9 @@ export class TolkienAudioEngine {
 
       this.sfxBus?.disconnect();
       this.ambienceBus?.disconnect();
+      this.musicBus?.disconnect();
+      this.musicDuckGain?.disconnect();
+      this.musicMidCarve?.disconnect();
       this.compressor?.disconnect();
       this.masterGain?.disconnect();
 
@@ -1308,11 +1443,15 @@ export class TolkienAudioEngine {
     this.ambienceDroneGain = null;
     this.sfxBus = null;
     this.ambienceBus = null;
+    this.musicBus = null;
+    this.musicDuckGain = null;
+    this.musicMidCarve = null;
     this.compressor = null;
     this.masterGain = null;
     this.whiteNoiseBuffer = null;
     this.pinkNoiseBuffer = null;
     this.ctx = null;
+    this.pauseListeners.clear();
 
     this.activeVoices = 0;
     (Object.keys(this.categoryVoices) as SoundCategory[]).forEach((k) => {
