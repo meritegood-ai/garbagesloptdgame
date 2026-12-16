@@ -2180,6 +2180,258 @@ export const TWIN_BRANCH_WAVES: WaveConfig[] = [
   },
 ];
 
+export const THREEFOLD_BREACH_LANE_WAYPOINTS: Partial<Record<LaneId, Vec3Data[]>> = {
+  [LaneId.BreachNorth]: [
+    { x: -21.5, y: 0.15, z: -10.5 },
+    { x: -14.5, y: 0.15, z: -10.5 },
+    { x: -7.5, y: 0.15, z: -9.0 },
+    { x: 1.0, y: 0.15, z: -5.2 },
+    { x: 8.5, y: 0.15, z: 0.0 },
+    { x: 13.5, y: 0.15, z: 0.0 },
+    { x: 18.5, y: 0.15, z: 0.0 },
+  ],
+  [LaneId.BreachCenter]: [
+    { x: -22.5, y: 0.15, z: 0.0 },
+    { x: -15.0, y: 0.15, z: 0.0 },
+    { x: -6.0, y: 0.15, z: 0.0 },
+    { x: 2.0, y: 0.15, z: 0.0 },
+    { x: 8.5, y: 0.15, z: 0.0 },
+    { x: 13.5, y: 0.15, z: 0.0 },
+    { x: 18.5, y: 0.15, z: 0.0 },
+  ],
+  [LaneId.BreachSouth]: [
+    { x: -21.5, y: 0.15, z: 10.5 },
+    { x: -14.5, y: 0.15, z: 10.5 },
+    { x: -7.5, y: 0.15, z: 9.0 },
+    { x: 1.0, y: 0.15, z: 5.2 },
+    { x: 8.5, y: 0.15, z: 0.0 },
+    { x: 13.5, y: 0.15, z: 0.0 },
+    { x: 18.5, y: 0.15, z: 0.0 },
+  ],
+  [LaneId.BreachAerial]: [
+    { x: -21.5, y: 4.4, z: -7.0 },
+    { x: -8.0, y: 4.4, z: -2.5 },
+    { x: 4.0, y: 4.4, z: 2.0 },
+    { x: 18.5, y: 4.4, z: 0.0 },
+  ],
+};
+
+// 16 Pads: North/Center/South breaches, Mid Funnel, (8.5, 0) PrimeJunction convergence, and East Citadel choke
+const RAW_THREEFOLD_BREACH_PADS: Array<Omit<BuildPadConfig, 'adjacentPadIds'>> = [
+  { id: 'F_N1', label: 'North Breach West', category: PadCategory.Standard, position: { x: -16.0, y: 0, z: -13.5 }, rangeBonusMultiplier: 1.0 },
+  { id: 'F_N2', label: 'North Ridge Overlook', category: PadCategory.ElevatedOverlook, position: { x: -10.5, y: 0, z: -12.7 }, rangeBonusMultiplier: 1.06 },
+  { id: 'F_N3', label: 'North-Center Saddle', category: PadCategory.Chokepoint, position: { x: -10.5, y: 0, z: -6.6 }, rangeBonusMultiplier: 1.0 },
+  { id: 'F_N4', label: 'North Funnel Crest', category: PadCategory.ElevatedOverlook, position: { x: -4.5, y: 0, z: -11.4 }, rangeBonusMultiplier: 1.06 },
+  { id: 'F_C1', label: 'Center Gate West', category: PadCategory.Standard, position: { x: -16.5, y: 0, z: 3.2 }, rangeBonusMultiplier: 1.0 },
+  { id: 'F_C2', label: 'Center Bastion Mid', category: PadCategory.Chokepoint, position: { x: -11.2, y: 0, z: 3.4 }, rangeBonusMultiplier: 1.0 },
+  { id: 'F_C3', label: 'Center Inner Flank', category: PadCategory.Chokepoint, position: { x: -5.6, y: 0, z: 3.8 }, rangeBonusMultiplier: 1.0 },
+  { id: 'F_S1', label: 'South Breach West', category: PadCategory.Standard, position: { x: -16.0, y: 0, z: 13.5 }, rangeBonusMultiplier: 1.0 },
+  { id: 'F_S2', label: 'South Ridge Overlook', category: PadCategory.ElevatedOverlook, position: { x: -10.5, y: 0, z: 12.7 }, rangeBonusMultiplier: 1.06 },
+  { id: 'F_S3', label: 'South Funnel Crest', category: PadCategory.ElevatedOverlook, position: { x: -4.5, y: 0, z: 11.4 }, rangeBonusMultiplier: 1.06 },
+  { id: 'F_M1', label: 'North Convergence Lip', category: PadCategory.Chokepoint, position: { x: 0.8, y: 0, z: -8.5 }, rangeBonusMultiplier: 1.0 },
+  { id: 'F_M2', label: 'South Convergence Lip', category: PadCategory.Chokepoint, position: { x: 0.8, y: 0, z: 8.5 }, rangeBonusMultiplier: 1.0 },
+  { id: 'F_J1', label: 'Convergence Bastion North', category: PadCategory.PrimeJunction, position: { x: 8.5, y: 0, z: -3.5 }, rangeBonusMultiplier: 1.06 },
+  { id: 'F_J2', label: 'Convergence Bastion South', category: PadCategory.PrimeJunction, position: { x: 8.5, y: 0, z: 4.8 }, rangeBonusMultiplier: 1.06 },
+  { id: 'F_E1', label: 'East Choke North', category: PadCategory.PrimeJunction, position: { x: 13.8, y: 0, z: -3.1 }, rangeBonusMultiplier: 1.04 },
+  { id: 'F_E2', label: 'East Choke South', category: PadCategory.PrimeJunction, position: { x: 13.8, y: 0, z: 3.5 }, rangeBonusMultiplier: 1.04 },
+];
+
+export const THREEFOLD_BREACH_BUILD_PADS: BuildPadConfig[] = RAW_THREEFOLD_BREACH_PADS.map((pad) => {
+  const adjacentPadIds = RAW_THREEFOLD_BREACH_PADS.filter((other) => {
+    if (other.id === pad.id) return false;
+    const dx = other.position.x - pad.position.x;
+    const dz = other.position.z - pad.position.z;
+    return Math.hypot(dx, dz) <= ADJACENCY_LINK_RADIUS;
+  }).map((o) => o.id);
+  return { ...pad, adjacentPadIds };
+});
+export const THREEFOLD_BREACH_BUILD_PAD_MAP: Record<string, BuildPadConfig> = Object.fromEntries(
+  THREEFOLD_BREACH_BUILD_PADS.map((p) => [p.id, p]),
+);
+
+export const THREEFOLD_BREACH_WAVES: WaveConfig[] = [
+  {
+    waveNumber: 1,
+    title: 'Threefold Vanguard',
+    subtitle: 'Goblin Skirmishers probe all three Western breaches simultaneously.',
+    clearBonusGold: 60,
+    dropsRunestone: false,
+    hpMultiplier: 1.0,
+    defenseMultiplier: 1.0,
+    groups: [
+      { lane: LaneId.BreachNorth, enemy: EnemyArchetype.GoblinSkirmisher, count: 5, interval: 1.0, startDelay: 0.4 },
+      { lane: LaneId.BreachCenter, enemy: EnemyArchetype.GoblinSkirmisher, count: 6, interval: 0.95, startDelay: 0.7 },
+      { lane: LaneId.BreachSouth, enemy: EnemyArchetype.GoblinSkirmisher, count: 5, interval: 1.0, startDelay: 1.0 },
+    ],
+  },
+  {
+    waveNumber: 2,
+    title: 'Scuttling Tide',
+    subtitle: 'Fast Broodlings surge through all three lanes toward the convergence.',
+    clearBonusGold: 66,
+    dropsRunestone: false,
+    hpMultiplier: 1.06,
+    defenseMultiplier: 1.0,
+    groups: [
+      { lane: LaneId.BreachNorth, enemy: EnemyArchetype.Broodling, count: 6, interval: 0.85, startDelay: 0.3 },
+      { lane: LaneId.BreachCenter, enemy: EnemyArchetype.Broodling, count: 8, interval: 0.75, startDelay: 0.6 },
+      { lane: LaneId.BreachSouth, enemy: EnemyArchetype.Broodling, count: 6, interval: 0.85, startDelay: 0.9 },
+    ],
+  },
+  {
+    waveNumber: 3,
+    title: 'Armored Advance',
+    subtitle: 'Ironclad Orcs march down every breach—anchor the convergence bastion.',
+    clearBonusGold: 74,
+    dropsRunestone: false,
+    hpMultiplier: 1.14,
+    defenseMultiplier: 1.02,
+    groups: [
+      { lane: LaneId.BreachCenter, enemy: EnemyArchetype.IroncladOrc, count: 4, interval: 1.35, startDelay: 0.4 },
+      { lane: LaneId.BreachNorth, enemy: EnemyArchetype.IroncladOrc, count: 3, interval: 1.45, startDelay: 0.9 },
+      { lane: LaneId.BreachSouth, enemy: EnemyArchetype.IroncladOrc, count: 3, interval: 1.45, startDelay: 1.2 },
+      { lane: LaneId.BreachCenter, enemy: EnemyArchetype.GoblinSkirmisher, count: 6, interval: 0.8, startDelay: 2.2 },
+    ],
+  },
+  {
+    waveNumber: 4,
+    title: 'Cross-Breach Wyverns',
+    subtitle: 'Fell Wyverns slice diagonally across the three breaches.',
+    clearBonusGold: 82,
+    dropsRunestone: true,
+    hpMultiplier: 1.22,
+    defenseMultiplier: 1.05,
+    groups: [
+      { lane: LaneId.BreachAerial, enemy: EnemyArchetype.FellWyvern, count: 8, interval: 1.0, startDelay: 0.4 },
+      { lane: LaneId.BreachNorth, enemy: EnemyArchetype.GoblinSkirmisher, count: 6, interval: 0.8, startDelay: 1.0 },
+      { lane: LaneId.BreachSouth, enemy: EnemyArchetype.GoblinSkirmisher, count: 6, interval: 0.8, startDelay: 1.3 },
+    ],
+  },
+  {
+    waveNumber: 5,
+    title: 'Convergence Crush',
+    subtitle: 'Heavy Orc columns meet at the East Bastion—stack primers and AoE.',
+    clearBonusGold: 90,
+    dropsRunestone: false,
+    hpMultiplier: 1.32,
+    defenseMultiplier: 1.08,
+    groups: [
+      { lane: LaneId.BreachNorth, enemy: EnemyArchetype.IroncladOrc, count: 4, interval: 1.3, startDelay: 0.4 },
+      { lane: LaneId.BreachCenter, enemy: EnemyArchetype.IroncladOrc, count: 5, interval: 1.2, startDelay: 0.7 },
+      { lane: LaneId.BreachSouth, enemy: EnemyArchetype.IroncladOrc, count: 4, interval: 1.3, startDelay: 1.0 },
+      { lane: LaneId.BreachCenter, enemy: EnemyArchetype.Broodling, count: 8, interval: 0.65, startDelay: 2.0 },
+    ],
+  },
+  {
+    waveNumber: 6,
+    title: 'Wards & Totems',
+    subtitle: 'Dark Shamans and Wraith-Warded Cultists split across the three breaches.',
+    clearBonusGold: 98,
+    dropsRunestone: false,
+    hpMultiplier: 1.44,
+    defenseMultiplier: 1.12,
+    groups: [
+      { lane: LaneId.BreachCenter, enemy: EnemyArchetype.DarkShaman, count: 6, interval: 1.0, startDelay: 0.4 },
+      { lane: LaneId.BreachNorth, enemy: EnemyArchetype.WraithWardedCultist, count: 5, interval: 1.05, startDelay: 0.8 },
+      { lane: LaneId.BreachSouth, enemy: EnemyArchetype.WraithWardedCultist, count: 5, interval: 1.05, startDelay: 1.1 },
+    ],
+  },
+  {
+    waveNumber: 7,
+    title: 'Brood & Wing',
+    subtitle: 'Brood Spiders flank the outer breaches beneath a Wyvern assault.',
+    clearBonusGold: 106,
+    dropsRunestone: false,
+    hpMultiplier: 1.56,
+    defenseMultiplier: 1.15,
+    groups: [
+      { lane: LaneId.BreachAerial, enemy: EnemyArchetype.FellWyvern, count: 10, interval: 0.85, startDelay: 0.4 },
+      { lane: LaneId.BreachNorth, enemy: EnemyArchetype.BroodSpider, count: 5, interval: 1.1, startDelay: 0.9 },
+      { lane: LaneId.BreachSouth, enemy: EnemyArchetype.BroodSpider, count: 5, interval: 1.1, startDelay: 1.2 },
+      { lane: LaneId.BreachCenter, enemy: EnemyArchetype.IroncladOrc, count: 5, interval: 1.15, startDelay: 1.8 },
+    ],
+  },
+  {
+    waveNumber: 8,
+    title: 'Center Siege Ram',
+    subtitle: 'An Armored Siege Troll charges the center breach with Shaman healing.',
+    clearBonusGold: 116,
+    dropsRunestone: true,
+    hpMultiplier: 1.7,
+    defenseMultiplier: 1.18,
+    groups: [
+      { lane: LaneId.BreachCenter, enemy: EnemyArchetype.ArmoredSiegeTroll, count: 1, interval: 2.0, startDelay: 0.5 },
+      { lane: LaneId.BreachCenter, enemy: EnemyArchetype.DarkShaman, count: 5, interval: 1.0, startDelay: 1.2 },
+      { lane: LaneId.BreachNorth, enemy: EnemyArchetype.WraithWardedCultist, count: 6, interval: 0.95, startDelay: 1.6 },
+      { lane: LaneId.BreachSouth, enemy: EnemyArchetype.IroncladOrc, count: 6, interval: 1.05, startDelay: 2.0 },
+    ],
+  },
+  {
+    waveNumber: 9,
+    title: 'Threefold Tempest',
+    subtitle: 'Simultaneous elite waves test anti-ward, anti-air, and armor shred.',
+    clearBonusGold: 124,
+    dropsRunestone: false,
+    hpMultiplier: 1.88,
+    defenseMultiplier: 1.2,
+    groups: [
+      { lane: LaneId.BreachNorth, enemy: EnemyArchetype.BroodSpider, count: 6, interval: 0.9, startDelay: 0.3 },
+      { lane: LaneId.BreachCenter, enemy: EnemyArchetype.DarkShaman, count: 7, interval: 0.85, startDelay: 0.7 },
+      { lane: LaneId.BreachSouth, enemy: EnemyArchetype.WraithWardedCultist, count: 7, interval: 0.9, startDelay: 1.0 },
+      { lane: LaneId.BreachAerial, enemy: EnemyArchetype.FellWyvern, count: 9, interval: 0.8, startDelay: 1.5 },
+    ],
+  },
+  {
+    waveNumber: 10,
+    title: 'Pincer Titans',
+    subtitle: 'Armored Siege Trolls crush down both outer flanks toward the bastion.',
+    clearBonusGold: 135,
+    dropsRunestone: false,
+    hpMultiplier: 2.08,
+    defenseMultiplier: 1.24,
+    groups: [
+      { lane: LaneId.BreachNorth, enemy: EnemyArchetype.ArmoredSiegeTroll, count: 1, interval: 2.0, startDelay: 0.5 },
+      { lane: LaneId.BreachSouth, enemy: EnemyArchetype.ArmoredSiegeTroll, count: 1, interval: 2.0, startDelay: 1.1 },
+      { lane: LaneId.BreachCenter, enemy: EnemyArchetype.IroncladOrc, count: 8, interval: 0.95, startDelay: 2.0 },
+      { lane: LaneId.BreachAerial, enemy: EnemyArchetype.FellWyvern, count: 8, interval: 0.85, startDelay: 2.5 },
+    ],
+  },
+  {
+    waveNumber: 11,
+    title: 'Bastion Brink',
+    subtitle: 'Relentless multi-lane legions ahead of the final Threefold assault.',
+    clearBonusGold: 148,
+    dropsRunestone: false,
+    hpMultiplier: 2.3,
+    defenseMultiplier: 1.28,
+    groups: [
+      { lane: LaneId.BreachNorth, enemy: EnemyArchetype.WraithWardedCultist, count: 9, interval: 0.85, startDelay: 0.4 },
+      { lane: LaneId.BreachCenter, enemy: EnemyArchetype.IroncladOrc, count: 10, interval: 0.85, startDelay: 0.7 },
+      { lane: LaneId.BreachSouth, enemy: EnemyArchetype.DarkShaman, count: 8, interval: 0.85, startDelay: 1.0 },
+      { lane: LaneId.BreachCenter, enemy: EnemyArchetype.BroodSpider, count: 6, interval: 1.0, startDelay: 1.8 },
+      { lane: LaneId.BreachAerial, enemy: EnemyArchetype.FellWyvern, count: 11, interval: 0.75, startDelay: 2.2 },
+    ],
+  },
+  {
+    waveNumber: 12,
+    title: 'The Threefold Reckoning',
+    subtitle: 'Four Siege Trolls and full warbands converge from all three breaches!',
+    clearBonusGold: 175,
+    dropsRunestone: true,
+    hpMultiplier: 2.65,
+    defenseMultiplier: 1.35,
+    groups: [
+      { lane: LaneId.BreachNorth, enemy: EnemyArchetype.ArmoredSiegeTroll, count: 1, interval: 2.5, startDelay: 0.5 },
+      { lane: LaneId.BreachCenter, enemy: EnemyArchetype.ArmoredSiegeTroll, count: 2, interval: 3.2, startDelay: 1.0 },
+      { lane: LaneId.BreachSouth, enemy: EnemyArchetype.ArmoredSiegeTroll, count: 1, interval: 2.5, startDelay: 1.6 },
+      { lane: LaneId.BreachCenter, enemy: EnemyArchetype.DarkShaman, count: 8, interval: 0.8, startDelay: 2.4 },
+      { lane: LaneId.BreachNorth, enemy: EnemyArchetype.WraithWardedCultist, count: 8, interval: 0.85, startDelay: 2.8 },
+      { lane: LaneId.BreachSouth, enemy: EnemyArchetype.WraithWardedCultist, count: 8, interval: 0.85, startDelay: 3.1 },
+      { lane: LaneId.BreachAerial, enemy: EnemyArchetype.FellWyvern, count: 12, interval: 0.75, startDelay: 3.5 },
+    ],
+  },
+];
+
 export const LEVEL_CONFIGS: Record<LevelId, LevelConfig> = {
   [LevelId.IronhornPass]: {
     id: LevelId.IronhornPass,
@@ -2272,8 +2524,31 @@ export const LEVEL_CONFIGS: Record<LevelId, LevelConfig> = {
     padMap: TWIN_BRANCH_BUILD_PAD_MAP,
     waves: TWIN_BRANCH_WAVES,
     victoryMessage: 'The Twin-Branch Overlord has been crushed at the Citadel rejoin!',
+    nextLevelId: LevelId.ThreefoldBreach,
     bgHex: 0x10131e,
     fogHex: 0x10131e,
+    fogDensity: 0.0105,
+  },
+  [LevelId.ThreefoldBreach]: {
+    id: LevelId.ThreefoldBreach,
+    number: 5,
+    name: 'The Threefold Breach',
+    shortLabel: 'Level 5: The Threefold Breach',
+    subtitle: 'Three simultaneous Western breaches funneling into an East Convergence Bastion.',
+    mechanicTag: 'Threefold Breach → Convergence Bastion',
+    lanes: THREEFOLD_BREACH_LANE_WAYPOINTS,
+    laneLabels: {
+      [LaneId.BreachNorth]: 'North Breach',
+      [LaneId.BreachCenter]: 'Center Breach',
+      [LaneId.BreachSouth]: 'South Breach',
+      [LaneId.BreachAerial]: 'Cross-Breach Aerial',
+    },
+    pads: THREEFOLD_BREACH_BUILD_PADS,
+    padMap: THREEFOLD_BREACH_BUILD_PAD_MAP,
+    waves: THREEFOLD_BREACH_WAVES,
+    victoryMessage: 'The Threefold Siege has been broken at the Convergence Bastion!',
+    bgHex: 0x10141c,
+    fogHex: 0x10141c,
     fogDensity: 0.0105,
   },
 };
@@ -2283,6 +2558,7 @@ export const LEVEL_ORDER: LevelId[] = [
   LevelId.ShatteredCauseway,
   LevelId.SplitMergeChoke,
   LevelId.TwinBranchRejoin,
+  LevelId.ThreefoldBreach,
 ];
 
 export function getLevelConfig(levelId: LevelId): LevelConfig {
@@ -2304,28 +2580,36 @@ export function getWaveConfig(
   const isCauseway = levelId === LevelId.ShatteredCauseway;
   const isSplitMerge = levelId === LevelId.SplitMergeChoke;
   const isTwinBranch = levelId === LevelId.TwinBranchRejoin;
+  const isThreefold = levelId === LevelId.ThreefoldBreach;
 
-  const mainLane = isTwinBranch
-    ? LaneId.BranchNorth
-    : isSplitMerge
-      ? LaneId.ChokeNorthEntry
-      : isCauseway
-        ? LaneId.CausewayNWtoNE
-        : LaneId.PrimaryGround;
-  const flankLane = isTwinBranch
-    ? LaneId.BranchSouth
-    : isSplitMerge
-      ? LaneId.ChokeSouthEntry
-      : isCauseway
-        ? LaneId.CausewaySWtoSE
-        : LaneId.NorthFlank;
-  const airLane = isTwinBranch
-    ? LaneId.BranchAerial
-    : isSplitMerge
-      ? LaneId.ChokeAerial
-      : isCauseway
-        ? LaneId.CausewayAerial
-        : LaneId.AerialCorridor;
+  const mainLane = isThreefold
+    ? LaneId.BreachCenter
+    : isTwinBranch
+      ? LaneId.BranchNorth
+      : isSplitMerge
+        ? LaneId.ChokeNorthEntry
+        : isCauseway
+          ? LaneId.CausewayNWtoNE
+          : LaneId.PrimaryGround;
+  const flankLane = isThreefold
+    ? LaneId.BreachNorth
+    : isTwinBranch
+      ? LaneId.BranchSouth
+      : isSplitMerge
+        ? LaneId.ChokeSouthEntry
+        : isCauseway
+          ? LaneId.CausewaySWtoSE
+          : LaneId.NorthFlank;
+  const southLane = isThreefold ? LaneId.BreachSouth : flankLane;
+  const airLane = isThreefold
+    ? LaneId.BreachAerial
+    : isTwinBranch
+      ? LaneId.BranchAerial
+      : isSplitMerge
+        ? LaneId.ChokeAerial
+        : isCauseway
+          ? LaneId.CausewayAerial
+          : LaneId.AerialCorridor;
 
   return {
     waveNumber,
@@ -2379,7 +2663,7 @@ export function getWaveConfig(
       },
       {
         enemy: EnemyArchetype.BroodSpider,
-        lane: flankLane,
+        lane: southLane,
         count: 5 + Math.min(8, extra),
         interval: 1.2,
         startDelay: 5.0,

@@ -8,6 +8,7 @@ import { buildLevel1FoliageAndCrags } from './level1FoliageBuilder';
 import { buildLevel2ShatteredCauseway } from './level2TerrainBuilder';
 import { buildLevel3SplitMergeChoke } from './level3TerrainBuilder';
 import { buildLevel4TwinBranchRejoin } from './level4TerrainBuilder';
+import { buildLevel5ThreefoldBreach } from './level5TerrainBuilder';
 import { buildArticulatedTolkienTower } from './towerMeshBuilder';
 import {
   ENEMY_CONFIGS,
@@ -183,6 +184,9 @@ export function buildArenaForLevel(
   if (levelId === LevelId.TwinBranchRejoin) {
     return buildTwinBranchRejoinArena(scene, maxAnisotropy);
   }
+  if (levelId === LevelId.ThreefoldBreach) {
+    return buildThreefoldBreachArena(scene, maxAnisotropy);
+  }
   return buildIronhornArena(scene, maxAnisotropy);
 }
 
@@ -206,6 +210,10 @@ function buildFlowArrowsForLevel(
     [LaneId.BranchNorth]: 0xfbbf24,
     [LaneId.BranchSouth]: 0x38bdf8,
     [LaneId.BranchAerial]: 0xf87171,
+    [LaneId.BreachNorth]: 0xfbbf24,
+    [LaneId.BreachCenter]: 0x34d399,
+    [LaneId.BreachSouth]: 0x38bdf8,
+    [LaneId.BreachAerial]: 0xf87171,
   };
 
   (Object.keys(levelCfg.lanes) as LaneId[]).forEach((lane) => {
@@ -215,7 +223,10 @@ function buildFlowArrowsForLevel(
     const group = new THREE.Group();
     const pts = rawPts.map((p) => new THREE.Vector3(p.x, p.y, p.z));
     const curve = new THREE.CatmullRomCurve3(pts);
-    const isAir = lane === LaneId.AerialCorridor || lane === LaneId.CausewayAerial;
+    const isAir =
+      lane === LaneId.AerialCorridor ||
+      lane === LaneId.CausewayAerial ||
+      lane === LaneId.BreachAerial;
     const count = isAir ? 8 : 12;
     const color = arrowColors[lane] ?? 0xfbbf24;
 
@@ -364,22 +375,23 @@ function buildPadsForLevel(
       );
     }
 
-    // If Elevated Overlook, merge rocky outcrop pillar & cap ledge reaching down to deck level
+    // If Elevated Overlook, merge rocky outcrop pillar & cap ledge reaching cleanly below ground
     if (pad.category === PadCategory.ElevatedOverlook) {
       hasTallShadowCaster = true;
+      const pillarH = Math.max(0.4, y + 0.25);
       appendColoredStone(
-        new THREE.CylinderGeometry(1.65, 2.25, y, 7),
-        isSuspendedChasm ? 0x363e4d : 0x3e444d,
+        new THREE.CylinderGeometry(1.62, 2.15, pillarH, 8),
+        isSuspendedChasm ? 0x363e4d : 0x464d57,
         x,
-        y * 0.5,
+        y - 0.14 - pillarH * 0.5,
         z,
       );
-      appendColoredStone(new THREE.CylinderGeometry(1.78, 1.88, 0.24, 8), 0x525a66, x, y - 0.05, z);
+      appendColoredStone(new THREE.CylinderGeometry(1.74, 1.84, 0.22, 8), 0x565f6b, x, y - 0.12, z);
     }
 
     const palette = padColors[pad.category];
     appendColoredStone(new THREE.CylinderGeometry(1.06, 1.18, 0.24, 8), palette.base, x, y + 0.12, z);
-    appendColoredStone(new THREE.CylinderGeometry(0.86, 0.92, 0.06, 8), 0x262b33, x, y + 0.25, z);
+    appendColoredStone(new THREE.CylinderGeometry(0.86, 0.92, 0.04, 8), 0x363d47, x, y + 0.265, z);
 
     // Populate instanced status rim ring matrix & initial color
     padIndexById.set(pad.id, padIndex);
@@ -1208,6 +1220,30 @@ export function buildTwinBranchRejoinArena(
   const pbr = getTolkienPbrMaterials(PBR_TEX_SIZE, maxAnisotropy);
 
   buildLevel4TwinBranchRejoin(arenaRoot, levelCfg, pbr);
+
+  const flowArrowGroups = buildFlowArrowsForLevel(arenaRoot, levelCfg);
+  const { padHitMeshes, padVisuals } = buildPadsForLevel(arenaRoot, levelCfg.pads, false);
+
+  scene.add(arenaRoot);
+  return {
+    arenaRoot,
+    padHitMeshes,
+    padVisuals,
+    flowArrowGroups,
+    citadelBraziers: [],
+  };
+}
+
+
+export function buildThreefoldBreachArena(
+  scene: THREE.Scene,
+  maxAnisotropy: number,
+): ArenaBuildResult {
+  const levelCfg = getLevelConfig(LevelId.ThreefoldBreach);
+  const arenaRoot = new THREE.Group();
+  const pbr = getTolkienPbrMaterials(PBR_TEX_SIZE, maxAnisotropy);
+
+  buildLevel5ThreefoldBreach(arenaRoot, levelCfg, pbr);
 
   const flowArrowGroups = buildFlowArrowsForLevel(arenaRoot, levelCfg);
   const { padHitMeshes, padVisuals } = buildPadsForLevel(arenaRoot, levelCfg.pads, false);

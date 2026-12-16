@@ -3,6 +3,7 @@ export enum LevelId {
   ShatteredCauseway = 'shattered-causeway',
   SplitMergeChoke = 'split-merge-choke',
   TwinBranchRejoin = 'twin-branch-rejoin',
+  ThreefoldBreach = 'threefold-breach',
 }
 
 export enum TowerArchetype {
@@ -55,6 +56,10 @@ export enum LaneId {
   BranchNorth = 'BranchNorth',
   BranchSouth = 'BranchSouth',
   BranchAerial = 'BranchAerial',
+  BreachNorth = 'BreachNorth',
+  BreachCenter = 'BreachCenter',
+  BreachSouth = 'BreachSouth',
+  BreachAerial = 'BreachAerial',
 }
 
 export enum PadCategory {

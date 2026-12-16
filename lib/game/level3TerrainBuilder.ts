@@ -906,7 +906,7 @@ function addGondorianEastGatehouse(
     );
 
     // Muted weathered slate/navy Gondorian banner on West face
-    const bannerX = tx - 1.54;
+    const bannerX = tx - 1.76;
     pushGeo(
       buckets.charredTimber,
       new THREE.CylinderGeometry(0.05, 0.05, 1.05, 6),

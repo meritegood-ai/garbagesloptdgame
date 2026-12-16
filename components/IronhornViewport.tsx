@@ -176,11 +176,12 @@ export function IronhornViewport() {
         {/* Left: Level Selector Tabs */}
         <nav
           aria-label="Level Selector"
-          className="flex items-center gap-0.5 bg-[#151a23] border border-[#4a4031] rounded-md p-0.5 shrink-0"
+          className="flex items-center gap-0.5 bg-[#151a23] border border-[#4a4031] rounded-md p-0.5 min-w-0 overflow-x-auto"
         >
           {LEVEL_ORDER.map((lvlId, idx) => {
             const cfg = getLevelConfig(lvlId);
             const active = hud.levelId === lvlId;
+            const compactName = cfg.name.split(' ').pop() ?? cfg.name;
             return (
               <button
                 key={lvlId}
@@ -194,7 +195,7 @@ export function IronhornViewport() {
               >
                 <span className="hidden 2xl:inline">{cfg.shortLabel}</span>
                 <span className="hidden lg:inline 2xl:hidden">
-                  L{idx + 1}: {cfg.name}
+                  L{idx + 1}: {compactName}
                 </span>
                 <span className="lg:hidden">L{idx + 1}</span>
               </button>

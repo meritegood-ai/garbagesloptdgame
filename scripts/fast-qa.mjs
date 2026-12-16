@@ -138,9 +138,9 @@ async function readTelemetryFromDom(page) {
   return page.evaluate(() => {
     const panel = document.getElementById('balance-telemetry-overlay');
     const text = panel ? panel.innerText : '';
-    const fpsMatch = text.match(/(\d+)\s*FPS\s*·\s*([\d.]+)ms/i);
-    const callsMatch = text.match(/(\d+)\s*·\s*([\d,]+)/);
-    const geoTexMatch = text.match(/(\d+)\s*\/\s*(\d+)/);
+    const fpsMatch = text.match(/FPS\s*\/\s*Frame[\s\S]*?(\d+)\s*FPS\s*·\s*([\d.]+)ms/i);
+    const callsMatch = text.match(/Calls\s*\/\s*Tris[\s\S]*?(\d+)\s*·\s*([\d,]+)/i);
+    const geoTexMatch = text.match(/Geos\s*\/\s*Tex[\s\S]*?(\d+)\s*\/\s*(\d+)/i);
     const canvas = document.querySelector('canvas');
     return {
       canvasWidth: canvas ? canvas.width : 0,
@@ -271,19 +271,48 @@ async function main() {
     await page.keyboard.press('F1');
     await page.waitForSelector('#balance-telemetry-overlay', { timeout: 5_000 });
 
+    // Wait for Level 1 arena to finish mounting before sampling
+    await page.waitForFunction(
+      () => {
+        const panel = document.getElementById('balance-telemetry-overlay');
+        if (!panel) return false;
+        const m = panel.innerText.match(/Calls\s*\/\s*Tris[\s\S]*?(\d+)\s*·/i);
+        return m ? Number(m[1]) > 10 : false;
+      },
+      { timeout: 10_000 },
+    );
+
     const levelButtons = [
       { level: 1, selector: 'button:has-text("L1:")' },
       { level: 2, selector: 'button:has-text("L2:")' },
       { level: 3, selector: 'button:has-text("L3:")' },
       { level: 4, selector: 'button:has-text("L4:")' },
+      { level: 5, selector: 'button:has-text("L5:")' },
       { level: 1, selector: 'button:has-text("L1:")' },
     ];
 
     const levelsChecked = [];
     for (const entry of levelButtons) {
+      const prev = levelsChecked[levelsChecked.length - 1];
       const btn = page.locator(entry.selector).first();
       await btn.click({ timeout: 5_000 });
-      await page.waitForTimeout(700);
+      if (prev && prev.level !== entry.level) {
+        await page
+          .waitForFunction(
+            ({ prevCalls, prevTris }) => {
+              const text = document.body.innerText || "";
+              const m = text.match(/Calls\s*\/\s*Tris\s*[\r\n]+\s*(\d+)\s*\/\s*([\d,]+)/i);
+              if (!m) return false;
+              const calls = Number(m[1]);
+              const tris = Number(m[2].replace(/,/g, ""));
+              return calls !== prevCalls || tris !== prevTris;
+            },
+            { prevCalls: prev.calls, prevTris: prev.triangles },
+            { timeout: 4_000 },
+          )
+          .catch(() => {});
+      }
+      await page.waitForTimeout(500);
       await page.evaluate(
         () =>
           new Promise((resolve) =>

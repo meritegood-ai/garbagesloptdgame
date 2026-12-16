@@ -457,7 +457,7 @@ export class IronhornGameEngine {
     skyMat.dispose();
 
     // Naturalistic Highland Lighting Rig (<= 3 primary lights)
-    const hemi = new THREE.HemisphereLight(0x9cb4c9, 0x3b352c, HEMI_INTENSITY);
+    const hemi = new THREE.HemisphereLight(0xa4bcd1, 0x4e473c, HEMI_INTENSITY);
     this.scene.add(hemi);
     this.hemiLightRef = hemi;
 
@@ -465,18 +465,18 @@ export class IronhornGameEngine {
     keyLight.position.set(-16, 28, 18);
     keyLight.castShadow = !this.isSoftwareGl && presetCfg.enableShadows;
     keyLight.shadow.mapSize.set(presetCfg.shadowMapSize, presetCfg.shadowMapSize);
-    keyLight.shadow.camera.left = -26;
-    keyLight.shadow.camera.right = 26;
-    keyLight.shadow.camera.top = 20;
-    keyLight.shadow.camera.bottom = -20;
-    keyLight.shadow.camera.near = 6;
-    keyLight.shadow.camera.far = 75;
-    keyLight.shadow.bias = -0.0003;
-    keyLight.shadow.normalBias = 0.02;
+    keyLight.shadow.camera.left = -28;
+    keyLight.shadow.camera.right = 28;
+    keyLight.shadow.camera.top = 22;
+    keyLight.shadow.camera.bottom = -22;
+    keyLight.shadow.camera.near = 4;
+    keyLight.shadow.camera.far = 80;
+    keyLight.shadow.bias = -0.0005;
+    keyLight.shadow.normalBias = 0.035;
     this.scene.add(keyLight);
     this.keyLightRef = keyLight;
 
-    const rimLight = new THREE.DirectionalLight(0x7c9cb8, 0.55);
+    const rimLight = new THREE.DirectionalLight(0x88a8c4, 0.68);
     rimLight.position.set(22, 16, -20);
     this.scene.add(rimLight);
 
@@ -1525,6 +1525,7 @@ export class IronhornGameEngine {
     this.arena = buildArenaForLevel(levelId, this.scene, maxAniso);
     this.ensurePadHitLayers();
     this.refreshSharedPbrRefs(maxAniso);
+    applyTolkienSkin(this.activeSkin, this.scene, this.keyLightRef, this.hemiLightRef, maxAniso);
     this.initLanes();
 
     // Reset all entities, timers, pools, and UI overlays
@@ -2659,7 +2660,8 @@ export class IronhornGameEngine {
         lane === LaneId.AerialCorridor ||
         lane === LaneId.CausewayAerial ||
         lane === LaneId.ChokeAerial ||
-        lane === LaneId.BranchAerial;
+        lane === LaneId.BranchAerial ||
+        lane === LaneId.BreachAerial;
       for (const child of group.children) {
         child.userData.phase = (child.userData.phase + dt * 0.16) % 1;
         curve.getPointAt(child.userData.phase, _v2);

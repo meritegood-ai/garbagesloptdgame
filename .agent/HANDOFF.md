@@ -10,8 +10,8 @@
 - **Level 1 (`Ironhorn Pass`):** Passes 1–4 & 5.5 complete and QA-verified (`calls: 46–61` idle, `109–112` peak combat, `textures: 34` flat). Pass 7.5 / 7.5b Level-1-only procedural score solidified (`musicSynth.ts` formant-filtered acoustic voices, `>= 5–6ms` zero-click envelopes, `18ms` anti-click `stopAllImmediate()` clash cut; `musicScoreLevel1.ts` minor-2nd/tritone clash stinger & de-cluttered `500–1200 Hz` Stage 3 warfare; `audioEngine.ts` `0.55x` music headroom + `-3.5 dB` `800 Hz` carve + `15ms` mute ramp; `musicEngine.ts` zero-leak `teardownPipeline()`).
 - **Level 2 (`Shattered Causeway`):** Pass 5 & 5.5 complete and QA-verified (`calls: 31–34` idle, `44–78` peak Wave 10–12 combat, `textures: 34` flat).
 - **Level 3 (`Split-to-Merge Choke`):** Pass 6 complete and QA-verified (`calls: 44–46` idle, `110–112` peak Wave 12 combat, `textures: 34` flat).
-- **Level 4 (`Twin-Branch Rejoin`):** Pass 7 terrain, landmarks, and runtime hooks implemented and typechecked (`tsc --noEmit` exit `0`); live browser QA deferred to fast-qa harness.
-- **Level 5:** Staged in reserve (next unblocked feature milestone).
+- **Level 4 (`Twin-Branch Rejoin`):** **CERTIFIED (Pass 7 + Final Certification).** Continuous `96×96` terrain, non-overlapping `BranchNorth`/`BranchSouth`/entry/rejoin roads, cleared kerbstones, ashlar retaining walls, Gondorian East Gatehouse, West Orc breach gate, tapered pad plinths (`<= 1.08`), `ensurePadHitLayers()`, `BranchAerial` early-call floater, pre-warmed `DarkShaman`/`ArmoredSiegeTroll` pools, zero-leak `musicEngine.setActiveLevel(TwinBranchRejoin)` isolation, and `fast-qa.mjs` headless WebGL verified (`calls: 36 < 120`, `flatResources: true`, `consoleErrors: 0`, `pageErrors: 0`, `contextLost: false`).
+- **Lighting & Shadow Parity (Levels 1–5):** Unified `keyLight` shadow frustum (`[-28, 28] × [-22, 22]`, `near: 4, far: 80`), `bias: -0.0005`, `normalBias: 0.035`, warmer `HemisphereLight` ground bounce (`0x4e473c`), balanced `rimLight` (`0.68`), and `applyTolkienSkin` re-sync on `loadLevel()` in `lib/game/engine.ts`. Fixed `ElevatedOverlook` pedestal Z-fighting/black wedges in `lib/game/meshFactory.ts`, compact 5-tab top HUD fit in `components/IronhornViewport.tsx`, and fortress banner Z-fighting across Levels 1–5 (`bannerX = tx - 1.76/1.78` + `polygonOffset` on `bannerMat`).
 - **Pass 6.5:** Shelved.
 
 ## 3. Real File & Export Map
@@ -31,6 +31,7 @@
   - `lib/game/level2TerrainBuilder.ts` — `sampleLevel2TerrainHeight`, `buildLevel2ShatteredCauseway`
   - `lib/game/level3TerrainBuilder.ts` — `sampleLevel3TerrainHeight`, `buildLevel3SplitMergeChoke`
   - `lib/game/level4TerrainBuilder.ts` — `sampleLevel4TerrainHeight`, `buildLevel4TwinBranchRejoin`
+  - `lib/game/level5TerrainBuilder.ts` — `sampleLevel5TerrainHeight`, `buildLevel5ThreefoldBreach`
 - **Instanced Rendering & VFX:**
   - `lib/game/towerMeshBuilder.ts` — `buildArticulatedTolkienTower`
   - `lib/game/towerInstancedRenderer.ts` — `TowerInstancedRenderer`
@@ -53,7 +54,7 @@
 - **Draw Calls:** Strictly `< 120` (`renderer.info.render.calls`) during peak combat across Levels 1–4.
 - **Zero Per-Frame Allocations:** Pre-allocated scratch math objects, sample pools, VFX pools, and in-place telemetry checkpoints (`JSON.stringify` only on `Copy JSON` click).
 - **Zero Leaks:** Shared `PbrMaterialSet` preserved across `loadLevel` / `restartGame` via `disposeOwnedObjectTree`; `musicEngine` stops and disconnects all Level 1 voices immediately on leaving `LevelId.IronhornPass`, pause, or `dispose()`.
-- **Mandatory QA Gate (`scripts/fast-qa.mjs`):** Runs `tsc --noEmit` + live headless Chromium WebGL (`--use-angle=swiftshader`) across Levels 1–4 (`L1 → L2 → L3 → L4 → L1`) with a hard `60s` process-tree watchdog, verifying `calls < 120`, flat `geometries`/`textures`, `consoleErrors === 0`, `pageErrors === 0`, and `contextLost === false`.
+- **Mandatory QA Gate (`scripts/fast-qa.mjs`):** Runs `tsc --noEmit` + live headless Chromium WebGL (`--use-angle=swiftshader`) across Levels 1–5 (`L1 → L2 → L3 → L4 → L5 → L1`) with a hard `60s` process-tree watchdog, verifying `calls < 120`, flat `geometries`/`textures` (`79 / 32` on Level 1), `consoleErrors === 0`, `pageErrors === 0`, and `contextLost === false`.
 
 ## 5. Hard Scope Fence & Pocketed Items (Do Not Implement Unless Explicitly Unpocketed)
 - Villager economy, destructible houses/towers, repair priority queue, long-leash raiding orcs, inter-wave repair/early-call loop.

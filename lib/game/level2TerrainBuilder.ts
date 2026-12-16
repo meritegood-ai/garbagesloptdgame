@@ -656,7 +656,7 @@ function addGondorianGatehouse(
     localPush(buckets.orcIron, new THREE.ConeGeometry(0.1, 0.62, 4), tx, 10.0, tz);
 
     // Muted weathered navy/slate banner on West face
-    const bannerX = tx - 1.54;
+    const bannerX = tx - 1.76;
     localPush(
       buckets.charredTimber,
       new THREE.CylinderGeometry(0.05, 0.05, 1.0, 6),

@@ -250,7 +250,7 @@ function addGondorianGatehouse(
     );
 
     // Muted weathered navy/slate banner hanging on the West face of each watchtower
-    const bannerX = tx - 1.56;
+    const bannerX = tx - 1.78;
     pushGeo(
       buckets.charredTimber,
       new THREE.CylinderGeometry(0.05, 0.05, 1.05, 6),
@@ -1063,6 +1063,9 @@ export function buildLevel1Landmarks(
     color: 0x263547,
     roughness: 0.9,
     metalness: 0.04,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
   });
   const windowMat = new THREE.MeshStandardMaterial({
     color: 0xf59e0b,
