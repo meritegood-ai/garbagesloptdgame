@@ -52,6 +52,7 @@ import {
   LaneId,
   LevelConfig,
   LevelId,
+  PadCategory,
   RunestoneId,
   StatusEffectsState,
   TargetingPriority,
@@ -478,6 +479,7 @@ export class IronhornGameEngine {
 
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
     this.arena = buildArenaForLevel(this.currentLevelId, this.scene, maxAniso);
+    this.ensurePadHitLayers();
     this.enemyInstancedRenderer = new EnemyInstancedRenderer(this.scene, maxAniso);
     this.towerInstancedRenderer = new TowerInstancedRenderer(this.scene, maxAniso);
     this.refreshSharedPbrRefs(maxAniso);
@@ -520,8 +522,8 @@ export class IronhornGameEngine {
       [EnemyArchetype.FellWyvern]: 12,
       [EnemyArchetype.BroodSpider]: 12,
       [EnemyArchetype.Broodling]: 30,
-      [EnemyArchetype.DarkShaman]: 8,
-      [EnemyArchetype.ArmoredSiegeTroll]: 2,
+      [EnemyArchetype.DarkShaman]: 10,
+      [EnemyArchetype.ArmoredSiegeTroll]: 3,
     };
 
     (Object.keys(poolSizes) as EnemyArchetype[]).forEach((arch) => {
@@ -1021,15 +1023,24 @@ export class IronhornGameEngine {
   }
 
   private updateSelectionVisuals(): void {
-    // Highlight pad rims
+    // Highlight pad rims (supports both instanced emissive proxies on L1/L2 and MeshBasicMaterial rings on L3/L4)
     this.arena.padVisuals.forEach((vis, padId) => {
-      const mat = vis.ring.material as THREE.MeshStandardMaterial;
-      if (padId === this.selectedPadId) {
-        mat.emissiveIntensity = 1.8;
-      } else if (padId === this.hoveredPadId) {
-        mat.emissiveIntensity = 1.15;
+      const mat = vis.ring.material as THREE.MeshStandardMaterial | THREE.MeshBasicMaterial;
+      if ((mat as THREE.MeshBasicMaterial).isMeshBasicMaterial) {
+        const basicMat = mat as THREE.MeshBasicMaterial;
+        const pad = this.levelConfig.padMap[padId];
+        const baseOpacity = pad?.category === PadCategory.PrimeJunction ? 0.65 : 0.35;
+        basicMat.opacity =
+          padId === this.selectedPadId ? 0.98 : padId === this.hoveredPadId ? 0.82 : baseOpacity;
       } else {
-        mat.emissiveIntensity = 0.3;
+        const stdMat = mat as THREE.MeshStandardMaterial;
+        if (padId === this.selectedPadId) {
+          stdMat.emissiveIntensity = 1.8;
+        } else if (padId === this.hoveredPadId) {
+          stdMat.emissiveIntensity = 1.15;
+        } else {
+          stdMat.emissiveIntensity = 0.3;
+        }
       }
     });
 
@@ -1049,12 +1060,12 @@ export class IronhornGameEngine {
       if (existing) {
         range = existing.state.effectiveRange;
         splash = existing.state.effectiveSplash;
-        color = new THREE.Color(TOWER_CONFIGS[existing.state.archetype].colorHex).getHex();
+        color = _tmpColor.set(TOWER_CONFIGS[existing.state.archetype].colorHex).getHex();
       } else if (this.previewArchetype) {
         const cfg = TOWER_CONFIGS[this.previewArchetype];
         range = cfg.tier1.range * selectedPad.rangeBonusMultiplier;
         splash = cfg.tier1.splashRadius;
-        color = new THREE.Color(cfg.colorHex).getHex();
+        color = _tmpColor.set(cfg.colorHex).getHex();
       }
 
       if (range > 0) {
@@ -1118,9 +1129,9 @@ export class IronhornGameEngine {
 
     if (hoveredTower && hoveredPad) {
       const hoverRange = hoveredTower.state.effectiveRange;
-      const hoverColor = new THREE.Color(
-        TOWER_CONFIGS[hoveredTower.state.archetype].colorHex,
-      ).getHex();
+      const hoverColor = _tmpColor
+        .set(TOWER_CONFIGS[hoveredTower.state.archetype].colorHex)
+        .getHex();
 
       this.hoverRangeRing.visible = true;
       this.hoverRangeRing.position.set(
@@ -1177,7 +1188,12 @@ export class IronhornGameEngine {
     this.cumulativeGoldEarned += bonus;
     this.earlyCallBonusEarned += bonus;
     if (bonus > 0) {
-      this.spawnFloater(`+${bonus}G RUSH`, '#fbbf24', { x: -16, y: 3.0, z: -3 }, false);
+      const firstLane = getWaveConfig(this.waveNumber, this.currentLevelId).groups[0]?.lane;
+      const startPt = firstLane ? this.lanes[firstLane]?.points[0] : undefined;
+      const fx = startPt ? Math.max(-17, startPt.x + 2.5) : -16;
+      const fy = startPt ? Math.max(3.0, startPt.y + 0.6) : 3.0;
+      const fz = startPt ? startPt.z : -3;
+      this.spawnFloater(`+${bonus}G RUSH`, '#fbbf24', { x: fx, y: fy, z: fz }, false);
     }
     this.startCurrentWave(bonus);
   }
@@ -1484,6 +1500,7 @@ export class IronhornGameEngine {
     this.scene.fog = new THREE.FogExp2(this.levelConfig.fogHex, this.levelConfig.fogDensity);
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
     this.arena = buildArenaForLevel(levelId, this.scene, maxAniso);
+    this.ensurePadHitLayers();
     this.refreshSharedPbrRefs(maxAniso);
     this.initLanes();
 
@@ -2567,10 +2584,11 @@ export class IronhornGameEngine {
       lw.critterHeadMesh.instanceMatrix.needsUpdate = true;
     }
     // Flicker Citadel braziers gently
-    this.arena.citadelBraziers.forEach((b, i) => {
+    for (let i = 0; i < this.arena.citadelBraziers.length; i++) {
+      const b = this.arena.citadelBraziers[i];
       const s = 0.9 + Math.sin(t * 7 + i * 2) * 0.14;
       b.scale.set(s, s * 1.15, s);
-    });
+    }
 
     // Spin Frost Cairn crystals & Wizard's Beacon orbs gently; decay firing recoil
     this.activeTowers.forEach((tower) => {
@@ -2597,14 +2615,19 @@ export class IronhornGameEngine {
       }
     }
 
-    (Object.keys(this.arena.flowArrowGroups) as LaneId[]).forEach((lane) => {
+    for (const laneKey in this.arena.flowArrowGroups) {
+      const lane = laneKey as LaneId;
       const group = this.arena.flowArrowGroups[lane];
       const laneData = this.lanes[lane];
-      if (!group || !laneData) return;
+      if (!group || !laneData) continue;
       group.visible = showArrows && this._activeLanesScratch.has(lane);
-      if (!group.visible) return;
+      if (!group.visible) continue;
       const curve = laneData.curve;
-      const isAirLane = lane === LaneId.AerialCorridor || lane === LaneId.CausewayAerial;
+      const isAirLane =
+        lane === LaneId.AerialCorridor ||
+        lane === LaneId.CausewayAerial ||
+        lane === LaneId.ChokeAerial ||
+        lane === LaneId.BranchAerial;
       for (const child of group.children) {
         child.userData.phase = (child.userData.phase + dt * 0.16) % 1;
         curve.getPointAt(child.userData.phase, _v2);
@@ -2613,7 +2636,7 @@ export class IronhornGameEngine {
         _v1.copy(child.position).add(_v3);
         child.lookAt(_v1);
       }
-    });
+    }
   }
 
   private stepSimulation(dt: number): void {
@@ -3384,6 +3407,14 @@ export class IronhornGameEngine {
 
   public setShowRangeRings(show: boolean): void {
     this.tacticalOverlays?.setVisible(show);
+  }
+
+  private ensurePadHitLayers(): void {
+    // Some arenas (e.g. Level 3/4) reuse visible pad meshes for raycasting; enable layer 1
+    // without clearing layer 0 so pads remain both camera-visible and raycast-pickable.
+    for (const hitMesh of this.arena.padHitMeshes) {
+      hitMesh.layers.enable(1);
+    }
   }
 
   private refreshSharedPbrRefs(maxAnisotropy: number): void {

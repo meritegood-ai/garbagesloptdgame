@@ -6,6 +6,8 @@ import { buildLevel1TerrainAndRoads, sampleLevel1TerrainHeight } from './level1T
 import { buildLevel1Landmarks } from './level1LandmarkBuilder';
 import { buildLevel1FoliageAndCrags } from './level1FoliageBuilder';
 import { buildLevel2ShatteredCauseway } from './level2TerrainBuilder';
+import { buildLevel3SplitMergeChoke } from './level3TerrainBuilder';
+import { buildLevel4TwinBranchRejoin } from './level4TerrainBuilder';
 import { buildArticulatedTolkienTower } from './towerMeshBuilder';
 import {
   ENEMY_CONFIGS,
@@ -1179,121 +1181,12 @@ export function buildSplitMergeChokeArena(
 ): ArenaBuildResult {
   const levelCfg = getLevelConfig(LevelId.SplitMergeChoke);
   const arenaRoot = new THREE.Group();
+  const pbr = getTolkienPbrMaterials(PBR_TEX_SIZE, maxAnisotropy);
 
-  const groundTex = createStoneTexture('#2b3b2e', '#1a241c', maxAnisotropy);
-  groundTex.repeat.set(14, 10);
-  const roadTex = createStoneTexture('#4d5563', '#222731', maxAnisotropy);
-  roadTex.repeat.set(8, 1);
+  buildLevel3SplitMergeChoke(arenaRoot, levelCfg, pbr);
 
-  // 1. Flat ground plane (larger map: 76 x 56)
-  const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(76, 56),
-    new THREE.MeshStandardMaterial({
-      map: groundTex,
-      roughness: 0.94,
-      metalness: 0.04,
-    }),
-  );
-  ground.rotation.x = -Math.PI / 2;
-  ground.receiveShadow = true;
-  arenaRoot.add(ground);
-
-  // 2. Stone road segments for both entry lanes + shared corridor
-  const roadMat = new THREE.MeshStandardMaterial({
-    map: roadTex,
-    roughness: 0.85,
-    metalness: 0.08,
-  });
-
-  const addRoadSegment = (a: { x: number; z: number }, b: { x: number; z: number }, width = 2.6) => {
-    const dx = b.x - a.x;
-    const dz = b.z - a.z;
-    const len = Math.hypot(dx, dz);
-    if (len < 0.05) return;
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(len + width * 0.45, 0.14, width), roadMat);
-    mesh.position.set((a.x + b.x) / 2, 0.07, (a.z + b.z) / 2);
-    mesh.rotation.y = -Math.atan2(dz, dx);
-    mesh.receiveShadow = true;
-    arenaRoot.add(mesh);
-  };
-
-  const northPts = levelCfg.lanes[LaneId.ChokeNorthEntry] ?? [];
-  for (let i = 0; i < northPts.length - 1; i++) {
-    addRoadSegment(northPts[i], northPts[i + 1], i >= 5 ? 3.0 : 2.4);
-  }
-  const southPts = levelCfg.lanes[LaneId.ChokeSouthEntry] ?? [];
-  for (let i = 0; i < Math.min(5, southPts.length - 1); i++) {
-    addRoadSegment(southPts[i], southPts[i + 1], 2.4);
-  }
-
-  // 3. East Citadel Gate & Braziers
-  const citadelBraziers: THREE.Mesh[] = [];
-  const gateGroup = new THREE.Group();
-  gateGroup.position.set(19.0, 0, 0);
-  const pillarMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.78, metalness: 0.15 });
-  const brazierMat = new THREE.MeshStandardMaterial({
-    color: 0xf97316,
-    emissive: 0xea580c,
-    emissiveIntensity: 1.5,
-    roughness: 0.4,
-  });
-  [-2.3, 2.3].forEach((zOff) => {
-    const pillar = new THREE.Mesh(new THREE.BoxGeometry(1.4, 4.4, 1.4), pillarMat);
-    pillar.position.set(0, 2.2, zOff);
-    pillar.castShadow = true;
-    gateGroup.add(pillar);
-
-    const brazier = new THREE.Mesh(new THREE.SphereGeometry(0.45, 10, 8), brazierMat);
-    brazier.position.set(0, 4.75, zOff);
-    gateGroup.add(brazier);
-    citadelBraziers.push(brazier);
-  });
-  const arch = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.1, 6.2), pillarMat);
-  arch.position.set(0, 4.3, 0);
-  gateGroup.add(arch);
-  arenaRoot.add(gateGroup);
-
-  // 4. Build pad stone bases
-  const padHitMeshes: THREE.Mesh[] = [];
-  const padVisuals = new Map<
-    string,
-    { group: THREE.Group; ring: THREE.Mesh; baseMat: THREE.MeshStandardMaterial }
-  >();
-  levelCfg.pads.forEach((pad) => {
-    const isPrime = pad.category === PadCategory.PrimeJunction;
-    const isOverlook = pad.category === PadCategory.ElevatedOverlook;
-    const baseColor = isPrime ? 0x64748b : isOverlook ? 0x52525b : 0x475569;
-    const padGroup = new THREE.Group();
-    const baseMat = new THREE.MeshStandardMaterial({ color: baseColor, roughness: 0.72, metalness: 0.18 });
-    const padMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.18, 1.32, 0.24, 16),
-      baseMat,
-    );
-    padMesh.position.set(pad.position.x, 0.12, pad.position.z);
-    padMesh.receiveShadow = true;
-    padMesh.userData = { padId: pad.id };
-    padGroup.add(padMesh);
-    padHitMeshes.push(padMesh);
-
-    const ringColor = isPrime ? 0xfbbf24 : isOverlook ? 0x38bdf8 : 0x94a3b8;
-    const ringMesh = new THREE.Mesh(
-      new THREE.RingGeometry(1.22, 1.42, 24),
-      new THREE.MeshBasicMaterial({
-        color: ringColor,
-        side: THREE.DoubleSide,
-        transparent: true,
-        opacity: isPrime ? 0.65 : 0.35,
-      }),
-    );
-    ringMesh.rotation.x = -Math.PI / 2;
-    ringMesh.position.set(pad.position.x, 0.25, pad.position.z);
-    padGroup.add(ringMesh);
-    arenaRoot.add(padGroup);
-    padVisuals.set(pad.id, { group: padGroup, ring: ringMesh, baseMat });
-  });
-
-  // 5. Flow arrows
   const flowArrowGroups = buildFlowArrowsForLevel(arenaRoot, levelCfg);
+  const { padHitMeshes, padVisuals } = buildPadsForLevel(arenaRoot, levelCfg.pads, false);
 
   scene.add(arenaRoot);
   return {
@@ -1301,7 +1194,7 @@ export function buildSplitMergeChokeArena(
     padHitMeshes,
     padVisuals,
     flowArrowGroups,
-    citadelBraziers,
+    citadelBraziers: [],
   };
 }
 
@@ -1312,118 +1205,12 @@ export function buildTwinBranchRejoinArena(
 ): ArenaBuildResult {
   const levelCfg = getLevelConfig(LevelId.TwinBranchRejoin);
   const arenaRoot = new THREE.Group();
+  const pbr = getTolkienPbrMaterials(PBR_TEX_SIZE, maxAnisotropy);
 
-  const groundTex = createStoneTexture('#2a3140', '#181c26', maxAnisotropy);
-  groundTex.repeat.set(14, 10);
-  const roadTex = createStoneTexture('#525b6e', '#262c38', maxAnisotropy);
-  roadTex.repeat.set(8, 1);
-
-  const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(76, 56),
-    new THREE.MeshStandardMaterial({
-      map: groundTex,
-      roughness: 0.94,
-      metalness: 0.05,
-    }),
-  );
-  ground.rotation.x = -Math.PI / 2;
-  ground.receiveShadow = true;
-  arenaRoot.add(ground);
-
-  const roadMat = new THREE.MeshStandardMaterial({
-    map: roadTex,
-    roughness: 0.84,
-    metalness: 0.08,
-  });
-
-  const addRoadSegment = (a: { x: number; z: number }, b: { x: number; z: number }, width = 2.4) => {
-    const dx = b.x - a.x;
-    const dz = b.z - a.z;
-    const len = Math.hypot(dx, dz);
-    if (len < 0.05) return;
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(len + width * 0.45, 0.14, width), roadMat);
-    mesh.position.set((a.x + b.x) / 2, 0.07, (a.z + b.z) / 2);
-    mesh.rotation.y = -Math.atan2(dz, dx);
-    mesh.receiveShadow = true;
-    arenaRoot.add(mesh);
-  };
-
-  const northPts = levelCfg.lanes[LaneId.BranchNorth] ?? [];
-  for (let i = 0; i < northPts.length - 1; i++) {
-    addRoadSegment(northPts[i], northPts[i + 1], i < 2 || i >= 8 ? 2.9 : 2.35);
-  }
-  const southPts = levelCfg.lanes[LaneId.BranchSouth] ?? [];
-  for (let i = 2; i < Math.min(8, southPts.length - 1); i++) {
-    addRoadSegment(southPts[i], southPts[i + 1], 2.35);
-  }
-
-  // East Citadel Gate & Braziers
-  const citadelBraziers: THREE.Mesh[] = [];
-  const gateGroup = new THREE.Group();
-  gateGroup.position.set(19.0, 0, 0);
-  const pillarMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.78, metalness: 0.15 });
-  const brazierMat = new THREE.MeshStandardMaterial({
-    color: 0xf97316,
-    emissive: 0xea580c,
-    emissiveIntensity: 1.5,
-    roughness: 0.4,
-  });
-  [-2.3, 2.3].forEach((zOff) => {
-    const pillar = new THREE.Mesh(new THREE.BoxGeometry(1.4, 4.4, 1.4), pillarMat);
-    pillar.position.set(0, 2.2, zOff);
-    pillar.castShadow = true;
-    gateGroup.add(pillar);
-
-    const brazier = new THREE.Mesh(new THREE.SphereGeometry(0.45, 10, 8), brazierMat);
-    brazier.position.set(0, 4.75, zOff);
-    gateGroup.add(brazier);
-    citadelBraziers.push(brazier);
-  });
-  const arch = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.1, 6.2), pillarMat);
-  arch.position.set(0, 4.3, 0);
-  gateGroup.add(arch);
-  arenaRoot.add(gateGroup);
-
-  // Build pads
-  const padHitMeshes: THREE.Mesh[] = [];
-  const padVisuals = new Map<
-    string,
-    { group: THREE.Group; ring: THREE.Mesh; baseMat: THREE.MeshStandardMaterial }
-  >();
-  levelCfg.pads.forEach((pad) => {
-    const isPrime = pad.category === PadCategory.PrimeJunction;
-    const isOverlook = pad.category === PadCategory.ElevatedOverlook;
-    const baseColor = isPrime ? 0x64748b : isOverlook ? 0x52525b : 0x475569;
-    const padGroup = new THREE.Group();
-    const baseMat = new THREE.MeshStandardMaterial({ color: baseColor, roughness: 0.72, metalness: 0.18 });
-    const padMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.18, 1.32, 0.24, 16),
-      baseMat,
-    );
-    padMesh.position.set(pad.position.x, 0.12, pad.position.z);
-    padMesh.receiveShadow = true;
-    padMesh.userData = { padId: pad.id };
-    padGroup.add(padMesh);
-    padHitMeshes.push(padMesh);
-
-    const ringColor = isPrime ? 0xfbbf24 : isOverlook ? 0x38bdf8 : 0x94a3b8;
-    const ringMesh = new THREE.Mesh(
-      new THREE.RingGeometry(1.22, 1.42, 24),
-      new THREE.MeshBasicMaterial({
-        color: ringColor,
-        side: THREE.DoubleSide,
-        transparent: true,
-        opacity: isPrime ? 0.65 : 0.35,
-      }),
-    );
-    ringMesh.rotation.x = -Math.PI / 2;
-    ringMesh.position.set(pad.position.x, 0.25, pad.position.z);
-    padGroup.add(ringMesh);
-    arenaRoot.add(padGroup);
-    padVisuals.set(pad.id, { group: padGroup, ring: ringMesh, baseMat });
-  });
+  buildLevel4TwinBranchRejoin(arenaRoot, levelCfg, pbr);
 
   const flowArrowGroups = buildFlowArrowsForLevel(arenaRoot, levelCfg);
+  const { padHitMeshes, padVisuals } = buildPadsForLevel(arenaRoot, levelCfg.pads, false);
 
   scene.add(arenaRoot);
   return {
@@ -1431,7 +1218,7 @@ export function buildTwinBranchRejoinArena(
     padHitMeshes,
     padVisuals,
     flowArrowGroups,
-    citadelBraziers,
+    citadelBraziers: [],
   };
 }
 

@@ -152,7 +152,7 @@ export function TelemetryOverlay({ hud, onClose, onCopyJson }: TelemetryOverlayP
       <div className="max-h-64 overflow-y-auto px-4 py-2">
         {hud.telemetryRows.length === 0 ? (
           <div className="py-6 text-center text-xs text-stone-400">
-            Place towers on the Ironhorn Pass build pads to inspect live DPG and overkill telemetry.
+            Place towers on build pads to inspect live DPG and overkill telemetry.
           </div>
         ) : (
           <table className="w-full text-left text-xs font-mono tabular-nums">
