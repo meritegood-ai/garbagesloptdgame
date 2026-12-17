@@ -1564,6 +1564,7 @@ export class IronhornGameEngine {
     this.scene.fog = new THREE.FogExp2(this.levelConfig.fogHex, this.levelConfig.fogDensity);
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
     this.arena = buildArenaForLevel(levelId, this.scene, maxAniso);
+    this.smoothedFrameMs = 16.7;
     this.ensurePadHitLayers();
     this.refreshSharedPbrRefs(maxAniso);
     applyTolkienSkin(this.activeSkin, this.scene, this.keyLightRef, this.hemiLightRef, maxAniso);

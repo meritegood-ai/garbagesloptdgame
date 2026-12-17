@@ -54,7 +54,7 @@
 - **Draw Calls:** Strictly `< 120` (`renderer.info.render.calls`) during peak combat across Levels 1–4.
 - **Zero Per-Frame Allocations:** Pre-allocated scratch math objects, sample pools, VFX pools, and in-place telemetry checkpoints (`JSON.stringify` only on `Copy JSON` click).
 - **Zero Leaks:** Shared `PbrMaterialSet` preserved across `loadLevel` / `restartGame` via `disposeOwnedObjectTree`; `musicEngine` stops and disconnects all Level 1 voices immediately on leaving `LevelId.IronhornPass`, pause, or `dispose()`.
-- **Mandatory QA Gate (`scripts/fast-qa.mjs`):** Runs `tsc --noEmit` + live headless Chromium WebGL (`--use-angle=swiftshader`) across Levels 1–5 (`L1 → L2 → L3 → L4 → L5 → L1`) with a hard `60s` process-tree watchdog, verifying `calls < 120`, flat `geometries`/`textures` (`79 / 32` on Level 1), `consoleErrors === 0`, `pageErrors === 0`, and `contextLost === false`.
+- **Mandatory QA Gate (`scripts/fast-qa.mjs`):** Runs `tsc --noEmit` + live headless Chromium WebGL (`--use-angle=swiftshader`) across Levels 1–5 (`L1 → L2 → L3 → L4 → L5 → L1`) with a hard `60s` process-tree watchdog, verifying `calls < 120`, flat `geometries`/`textures` (`82 / 32` on Level 1), `consoleErrors === 0`, `pageErrors === 0`, and `contextLost === false`. Frame-Time Creep & Teardown Audit closed: zero GPU/scene leaks; `this.smoothedFrameMs = 16.7` reset in `loadLevel()` so `perf.fps`/`frameTimeMs` reflect the newly loaded level immediately.
 
 ## 5. Hard Scope Fence & Pocketed Items (Do Not Implement Unless Explicitly Unpocketed)
 - Villager economy, destructible houses/towers, repair priority queue, long-leash raiding orcs, inter-wave repair/early-call loop.
