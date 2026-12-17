@@ -123,8 +123,11 @@ export class Level1MusicRouter {
     seq.playCadence(kind);
   }
 
+  private readonly proceduralL1Enabled = false;
+
   public unlockAndStartIfLevel1(): void {
-    if (!this.isLevel1Active() || this.paused) return;
+    // Replaced by /assets/audio/black_iron_engine.mp3 via audioEngine.ts
+    if (!this.proceduralL1Enabled || !this.isLevel1Active() || this.paused) return;
     if (this.stage === 'victory' || this.stage === 'defeat') return;
     if (typeof document !== 'undefined' && document.hidden) return;
 

@@ -185,7 +185,7 @@ export class TolkienAudioEngine {
       if (this.l2TrackEl) {
       if (this.paused && !this.l2TrackEl.paused) {
         this.l2TrackEl.pause();
-      } else if (!this.paused && this.actionLevelId === 'shattered-causeway' && !this.l2TrackUnavailable) {
+      } else if (!this.paused && this.getTrackPathForLevel(this.currentTrackLevelId) && !this.l2TrackUnavailable.has(this.getTrackPathForLevel(this.currentTrackLevelId)!)) {
         this.l2TrackEl.play().catch(() => {});
       }
     }
@@ -474,7 +474,7 @@ export class TolkienAudioEngine {
     if (this.l2TrackEl) {
       if (this.paused && !this.l2TrackEl.paused) {
         this.l2TrackEl.pause();
-      } else if (!this.paused && this.actionLevelId === 'shattered-causeway' && !this.l2TrackUnavailable) {
+      } else if (!this.paused && this.getTrackPathForLevel(this.currentTrackLevelId) && !this.l2TrackUnavailable.has(this.getTrackPathForLevel(this.currentTrackLevelId)!)) {
         this.l2TrackEl.play().catch(() => {});
       }
     }
@@ -526,7 +526,7 @@ export class TolkienAudioEngine {
     if (this.l2TrackEl) {
       if (this.paused && !this.l2TrackEl.paused) {
         this.l2TrackEl.pause();
-      } else if (!this.paused && this.actionLevelId === 'shattered-causeway' && !this.l2TrackUnavailable) {
+      } else if (!this.paused && this.getTrackPathForLevel(this.currentTrackLevelId) && !this.l2TrackUnavailable.has(this.getTrackPathForLevel(this.currentTrackLevelId)!)) {
         this.l2TrackEl.play().catch(() => {});
       }
     }
@@ -1506,6 +1506,7 @@ export class TolkienAudioEngine {
   ];
 
   public setActionTrackLevel(levelId: string | null): void {
+    this.currentTrackLevelId = levelId;
     const target =
       levelId === 'shattered-causeway' ||
       levelId === 'split-merge-choke' ||
@@ -1513,26 +1514,27 @@ export class TolkienAudioEngine {
       levelId === 'threefold-breach'
         ? levelId
         : null;
-    if (this.actionLevelId === target) return;
-    this.stopLevel2Music();
-    this.actionLevelId = target;
-    this.l2MusicActive = target !== null;
-    this.l2StepIndex = 0;
-    if (target && this.ctx && this.ctx.state === 'running' && !this.paused) {
-      this.startLevel2Scheduler();
+    if (this.actionLevelId !== target) {
+      this.stopLevel2Music();
+      this.actionLevelId = target;
+      this.l2MusicActive = target !== null;
+      this.l2StepIndex = 0;
+      if (target && this.ctx && this.ctx.state === 'running' && !this.paused) {
+        this.startLevel2Scheduler();
+      }
     }
-    if (target !== 'shattered-causeway') {
+    if (!this.getTrackPathForLevel(levelId)) {
       this.stopLevel2Track();
     }
   }
 
   public unlockActionMusic(): void {
     const ctx = this.ensureContext();
-    if (!ctx || !this.l2MusicActive || this.paused) return;
-    if (this.actionLevelId === 'shattered-causeway') {
+    if (!ctx || this.paused) return;
+    if (this.getTrackPathForLevel(this.currentTrackLevelId)) {
       this.startLevel2TrackIfAvailable();
     }
-    if (this.l2SchedulerId === null) {
+    if (this.l2MusicActive && this.l2SchedulerId === null) {
       this.startLevel2Scheduler();
     }
   }
@@ -1542,8 +1544,16 @@ export class TolkienAudioEngine {
   }
 
   private actionLevelId: string | null = null;
+  private currentTrackLevelId: string | null = null;
   private l2TrackEl: HTMLAudioElement | null = null;
-  private l2TrackUnavailable = false;
+  private l2TrackSrc: string | null = null;
+  private l2TrackUnavailable: Set<string> = new Set();
+
+  private getTrackPathForLevel(levelId: string | null): string | null {
+    if (levelId === 'ironhorn-pass') return '/assets/audio/Black_Iron_Engine.mp3';
+    if (levelId === 'threefold-breach') return '/assets/audio/Calculated_Siege.mp3';
+    return null;
+  }
 
   private syncLevel2TrackVolume(): void {
     if (!this.l2TrackEl) return;
@@ -1551,26 +1561,30 @@ export class TolkienAudioEngine {
     this.l2TrackEl.volume = vol;
   }
 
-  private static readonly L2_TRACK_PATH: string | null = '/assets/audio/Calculated_Siege.mp3';
-
   private startLevel2TrackIfAvailable(): void {
+    const trackPath = this.getTrackPathForLevel(this.currentTrackLevelId);
     if (
       typeof window === 'undefined' ||
-      !TolkienAudioEngine.L2_TRACK_PATH ||
-      this.l2TrackUnavailable ||
+      !trackPath ||
+      this.l2TrackUnavailable.has(trackPath) ||
       this.paused
     ) {
       return;
     }
-    if (!this.l2TrackEl) {
-      const el = new Audio(TolkienAudioEngine.L2_TRACK_PATH);
+    if (!this.l2TrackEl || this.l2TrackSrc !== trackPath) {
+      this.stopLevel2Track();
+      const el = new Audio(trackPath);
       el.loop = true;
       el.preload = 'none';
       el.addEventListener('error', () => {
-        this.l2TrackUnavailable = true;
-        this.l2TrackEl = null;
+        this.l2TrackUnavailable.add(trackPath);
+        if (this.l2TrackSrc === trackPath) {
+          this.l2TrackEl = null;
+          this.l2TrackSrc = null;
+        }
       });
       this.l2TrackEl = el;
+      this.l2TrackSrc = trackPath;
     }
     this.syncLevel2TrackVolume();
     this.l2TrackEl.play().catch(() => {
