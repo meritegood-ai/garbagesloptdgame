@@ -1507,24 +1507,18 @@ export class TolkienAudioEngine {
 
   public setActionTrackLevel(levelId: string | null): void {
     this.currentTrackLevelId = levelId;
-    const target =
-      levelId === 'shattered-causeway' ||
-      levelId === 'split-merge-choke' ||
-      levelId === 'twin-branch-rejoin' ||
-      levelId === 'threefold-breach'
-        ? levelId
-        : null;
-    if (this.actionLevelId !== target) {
-      this.stopLevel2Music();
-      this.actionLevelId = target;
-      this.l2MusicActive = target !== null;
-      this.l2StepIndex = 0;
-      if (target && this.ctx && this.ctx.state === 'running' && !this.paused) {
-        this.startLevel2Scheduler();
-      }
-    }
-    if (!this.getTrackPathForLevel(levelId)) {
+    const nextTrack = this.getTrackPathForLevel(levelId);
+    if (this.l2TrackSrc && this.l2TrackSrc !== nextTrack) {
       this.stopLevel2Track();
+    }
+    // Disable procedural action synth whenever a dedicated MP3 track is mapped
+    if (this.l2MusicActive || this.l2SchedulerId !== null) {
+      this.stopLevel2Music();
+    }
+    this.actionLevelId = null;
+    this.l2MusicActive = false;
+    if (nextTrack && this.ctx && this.ctx.state === 'running' && !this.paused) {
+      this.startLevel2TrackIfAvailable();
     }
   }
 
@@ -1551,7 +1545,10 @@ export class TolkienAudioEngine {
 
   private getTrackPathForLevel(levelId: string | null): string | null {
     if (levelId === 'ironhorn-pass') return '/assets/audio/Black_Iron_Engine.mp3';
-    if (levelId === 'threefold-breach') return '/assets/audio/Calculated_Siege.mp3';
+    if (levelId === 'shattered-causeway') return '/assets/audio/The_Causeway_Grind.mp3';
+    if (levelId === 'split-merge-choke') return '/assets/audio/The_Great_Machine_Falls.mp3';
+    if (levelId === 'twin-branch-rejoin') return '/assets/audio/Calculated_Siege.mp3';
+    if (levelId === 'threefold-breach') return '/assets/audio/Iron_Pulse.mp3';
     return null;
   }
 
