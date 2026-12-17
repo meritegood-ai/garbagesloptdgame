@@ -97,7 +97,7 @@ const _localEuler = new THREE.Euler(0, 0, 0, 'YXZ');
 const _col = new THREE.Color();
 const _frostRimeColor = new THREE.Color(0xb2f0ff);
 const _wardRimColor = new THREE.Color(0xc4b5fd);
-const _hitFlashColor = new THREE.Color(0xfff4de);
+const _hitFlashColor = new THREE.Color(0xff2b2b);
 const _wardShellColor = new THREE.Color(0xa78bfa);
 
 const ARCHETYPE_SPECS: Record<EnemyArchetype, ArchetypeRenderSpec> = {

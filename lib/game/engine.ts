@@ -115,6 +115,7 @@ interface ActiveEnemy {
   bossPhaseTimer: number;
   healTimer: number;
   hitFlashTimer: number;
+  woundedKneelTimer: number;
   heading: THREE.Vector3;
   animPhase: number;
   prevYaw: number;
@@ -659,6 +660,7 @@ export class IronhornGameEngine {
       bossPhaseTimer: 0,
       healTimer: 0,
       hitFlashTimer: 0,
+      woundedKneelTimer: 0,
       heading: new THREE.Vector3(1, 0, 0),
       animPhase: 0,
       prevYaw: 0,
@@ -1772,6 +1774,7 @@ export class IronhornGameEngine {
     enemy.bossPhaseTimer = 7.5;
     enemy.healTimer = 3.5;
     enemy.hitFlashTimer = 0;
+    enemy.woundedKneelTimer = 0;
     enemy.lastHitTowerId = null;
     enemy.lastHitArchetype = null;
     enemy.lastHitPadId = null;
@@ -1980,10 +1983,23 @@ export class IronhornGameEngine {
     }
 
     enemy.hp -= finalHpDmg;
-    enemy.hitFlashTimer = 0.085;
+    enemy.hitFlashTimer = 0.10;
 
     if (enemy.hp <= 0) {
-      this.killEnemy(enemy, sourceTower, !!opts.isCombo);
+      const isMassive =
+        !!opts.isCombo ||
+        sourceTower?.state.archetype === TowerArchetype.DwarvenTrebuchet ||
+        (sourceTower?.state.tier ?? 1) >= 3;
+      if (
+        enemy.archetype === EnemyArchetype.GoblinSkirmisher &&
+        !isMassive &&
+        enemy.woundedKneelTimer === 0
+      ) {
+        enemy.hp = Math.max(1, enemy.maxHp * 0.15);
+        enemy.woundedKneelTimer = 0.75;
+      } else {
+        this.killEnemy(enemy, sourceTower, !!opts.isCombo);
+      }
     }
   }
 
@@ -2134,6 +2150,13 @@ export class IronhornGameEngine {
         _v1.copy(enemy.heading);
       }
       if (_v1.lengthSq() < 0.001) _v1.copy(enemy.heading);
+      else _v1.normalize();
+      const isMassiveHit =
+        byCombo ||
+        killer?.state.archetype === TowerArchetype.DwarvenTrebuchet ||
+        (killer?.state.tier ?? 1) >= 3;
+      const standardMult = enemy.archetype === EnemyArchetype.IroncladOrc ? 0.14 : 0.28;
+      _v1.multiplyScalar(isMassiveHit ? 1.35 : standardMult);
       this.enemyInstancedRenderer.spawnKnockout(
         enemy.archetype,
         enemy.position,
@@ -2209,21 +2232,25 @@ export class IronhornGameEngine {
 
     audioEngine.playShot(tState.archetype, pad.position.x);
 
-    // Orient turret toward target & trigger firing recoil
+    // Orient turret toward target smoothly & trigger firing recoil
     const dx = target.position.x - pad.position.x;
     const dz = target.position.z - pad.position.z;
-    const angle = Math.atan2(dx, dz);
-    tower.turret.rotation.y = angle;
-    tower.yaw = angle;
+    const targetAngle = Math.atan2(dx, dz);
+    let yawDiff = targetAngle - tower.yaw;
+    if (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
+    else if (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
+    tower.yaw += yawDiff * 0.55;
+    tower.turret.rotation.y = tower.yaw;
     if (
       tState.archetype === TowerArchetype.ElvenWatchtower ||
       tState.archetype === TowerArchetype.IronwoodBallista
     ) {
       const horizDist = Math.hypot(dx, dz);
       const dy = target.position.y + 0.8 - tower.muzzlePos.y;
-      tower.pitch = THREE.MathUtils.clamp(-Math.atan2(dy, Math.max(0.5, horizDist)), -0.45, 0.45);
+      const targetPitch = THREE.MathUtils.clamp(-Math.atan2(dy, Math.max(0.5, horizDist)), -0.45, 0.45);
+      tower.pitch = THREE.MathUtils.lerp(tower.pitch, targetPitch, 0.55);
     } else {
-      tower.pitch = 0;
+      tower.pitch = THREE.MathUtils.lerp(tower.pitch, 0, 0.55);
     }
     tower.recoil = 1.0;
 
@@ -2659,8 +2686,9 @@ export class IronhornGameEngine {
         tower.yaw += dt * 1.3;
       }
       if (tower.recoil > 0) {
-        const decayRate = tower.state.archetype === TowerArchetype.DwarvenTrebuchet ? 2.8 : 5.5;
-        tower.recoil = Math.max(0, tower.recoil - dt * decayRate);
+        const decayRate = tower.state.archetype === TowerArchetype.DwarvenTrebuchet ? 4.0 : 8.0;
+        tower.recoil *= Math.exp(-dt * decayRate);
+        if (tower.recoil < 0.002) tower.recoil = 0;
       }
     });
 
@@ -2858,20 +2886,30 @@ export class IronhornGameEngine {
       if (e.hitFlashTimer > 0) {
         e.hitFlashTimer = Math.max(0, e.hitFlashTimer - dt);
       }
+      if (e.woundedKneelTimer > 0) {
+        e.woundedKneelTimer = Math.max(0, e.woundedKneelTimer - dt);
+      }
 
-      // Movement along spline (applies Unstable Bridge +15% speed zone when applicable)
+      // Movement along spline (applies Unstable Bridge +15% speed zone + low-HP stumble/kneel wear)
       let stepDist = 0;
+      const hpRatio = !e.isAir && e.maxHp > 0 ? e.hp / e.maxHp : 1;
+      const isSkirmisher = e.archetype === EnemyArchetype.GoblinSkirmisher;
+      const isIronclad = e.archetype === EnemyArchetype.IroncladOrc;
+      const isKneeling =
+        !e.isAir &&
+        (isSkirmisher ? hpRatio < 0.5 || e.woundedKneelTimer > 0 : hpRatio < 0.3);
+      const hpSpeedMult = isKneeling ? (isSkirmisher ? 0.4 : 0.48) : hpRatio <= 0.6 ? 0.8 : 1.0;
       if (e.statuses.stunTimer <= 0) {
         const slowMult = e.statuses.chillTimer > 0 ? 1 - e.statuses.chillStrength : 1.0;
         const zoneMult = this.getSpeedZoneMultiplier(e);
-        stepDist = e.baseSpeed * slowMult * zoneMult * dt;
+        stepDist = e.baseSpeed * slowMult * zoneMult * hpSpeedMult * dt;
         e.distance += stepDist;
       }
 
       if (e.isAir) {
         e.animPhase += dt * (e.statuses.stunTimer > 0 ? 1.5 : 4.6);
       } else {
-        e.animPhase += stepDist * 2.25;
+        e.animPhase += stepDist * (isIronclad ? 1.65 : 2.35);
       }
 
       const laneData = this.lanes[e.lane];
@@ -2908,10 +2946,25 @@ export class IronhornGameEngine {
 
       e.progress = e.distance / laneData.totalLength;
       this.sampleLanePosition(e.lane, e.distance, e.position);
+      if (isKneeling) {
+        // Critically wounded kneel dip, clamped cleanly above road surface
+        const kneelDip = isSkirmisher ? 0.18 : isIronclad ? 0.12 : 0.16;
+        e.position.y = Math.max(0.02, e.position.y - kneelDip);
+      } else if (!e.isAir && hpRatio <= 0.6) {
+        // Stumbling lateral stagger wobble (minimal for heavy Ironclad Orcs)
+        const wobbleAmp = isIronclad ? 0.04 : 0.14;
+        e.turnLean = Math.max(-0.5, Math.min(0.5, e.turnLean + Math.sin(e.animPhase * 1.8) * wobbleAmp));
+      }
       e.meshRoot.position.copy(e.position);
 
-      // Face along lane direction and compute turn lean for procedural locomotion
-      this.sampleLaneHeading(e.lane, e.distance, e.heading);
+      // Face along lane direction with damped heading slerp/lerp for smooth turns
+      this.sampleLaneHeading(e.lane, e.distance, _v1);
+      if (e.heading.lengthSq() < 0.001) {
+        e.heading.copy(_v1);
+      } else {
+        const turnRate = isIronclad ? 6.0 : 11.0;
+        e.heading.lerp(_v1, Math.min(1, dt * turnRate)).normalize();
+      }
       const yaw = Math.atan2(e.heading.x, e.heading.z);
       e.meshRoot.rotation.y = yaw;
 
@@ -3108,7 +3161,8 @@ export class IronhornGameEngine {
       sample.chillRatio = e.statuses.chillTimer > 0 ? Math.min(1, e.statuses.chillTimer / 1.5) : 0;
       sample.hasWard = e.ward > 0.5;
       sample.wardRatio = e.maxWard > 0 ? Math.min(1, e.ward / e.maxWard) : 0;
-      sample.hitFlinch = e.hitFlashTimer > 0 ? Math.min(1, e.hitFlashTimer / 0.085) : 0;
+      const rawFlinch = e.hitFlashTimer > 0 ? Math.min(1, e.hitFlashTimer / 0.10) : 0;
+      sample.hitFlinch = e.archetype === EnemyArchetype.IroncladOrc ? rawFlinch * 0.45 : rawFlinch;
       sample.turnLean = e.turnLean;
       sample.stunned = e.statuses.stunTimer > 0;
       this.activeEnemySamples.push(sample);

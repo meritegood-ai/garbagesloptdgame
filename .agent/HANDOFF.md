@@ -16,7 +16,7 @@
 
 ## 3. Real File & Export Map
 - **Core Engine & Configs:**
-  - `lib/game/engine.ts` — `IronhornGameEngine` (WebGL2 renderer, PMREM IBL, pooled combat/VFX/telemetry checkpoints, `getTelemetryExportJson()`, Level 1–4 routing)
+  - `lib/game/engine.ts` — `IronhornGameEngine` (WebGL2 renderer, PMREM IBL, pooled combat/VFX/telemetry checkpoints, `getTelemetryExportJson()`, Level 1–5 routing, `0.10s` hit flash/flinch, Skirmisher `< 50% HP` kneel `0.40x` + `0.75s` non-massive wounded buffer + `-0.18` Y dip, Ironclad heavy march `1.65` stride / `dt * 6.0` turn / `0.45x` flinch / `0.04` wobble / `0.14x` collapse, standard stumble `0.80x` & kneel `0.48x` + `-0.16` Y dip, damped turret yaw/pitch `0.55` blend & exponential recoil recovery `4.0`/`8.0`)
   - `lib/game/types.ts` — `LevelId`, `LaneId`, `TowerArchetype`, `EnemyArchetype`, `TelemetryCheckpoint`, `GameHudSnapshot`
   - `lib/game/configs.ts` — `LEVEL_CONFIGS`, `TOWER_CONFIGS`, `ENEMY_CONFIGS`, `getLevelConfig`, `getWaveConfig`
   - `lib/game/graphicsConfig.ts` — `QUALITY_PRESETS`, `PBR_TEX_SIZE`, `MAX_ACTIVE_RAGDOLLS`
@@ -36,7 +36,7 @@
   - `lib/game/towerMeshBuilder.ts` — `buildArticulatedTolkienTower`
   - `lib/game/towerInstancedRenderer.ts` — `TowerInstancedRenderer`
 - `lib/game/enemyRigBuilder.ts` — `buildAllEnemyPartRigs`, `disposeEnemyPartRigs` (exact endpoint limb segments, hip/shoulder/neck joint sockets, 199–282 tris/rig across all 8 archetypes)
-  - `lib/game/enemyInstancedRenderer.ts` — `EnemyInstancedRenderer` (asymmetric 2nd-harmonic strides, pelvic counter-twist, turn-banking, hit-flinch/chill/stun/ward reactions, directional tumbling knockouts with bounce/friction/fade, zero per-frame allocations)
+  - `lib/game/enemyInstancedRenderer.ts` — `EnemyInstancedRenderer` (asymmetric 2nd-harmonic strides, pelvic counter-twist, turn-banking, hit-flinch with `0xff2b2b` red flash/chill/stun/ward reactions, directional tumbling knockouts with bounce/friction/fade, zero per-frame allocations)
   - `lib/game/combatVfxPool.ts` — `CombatVfxPool` (instanced arrows, bolts, boulders, frost shards, storm bolts, rings, particles, 2 pooled flash `PointLight`s)
   - `lib/game/tacticalOverlayManager.ts` — `TacticalOverlayManager`
 - **Procedural Audio & Music:**
