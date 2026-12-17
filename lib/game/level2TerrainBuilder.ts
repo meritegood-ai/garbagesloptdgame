@@ -14,11 +14,58 @@ interface GeometryBuckets {
   emberGlow: THREE.BufferGeometry[];
 }
 
+interface BrazierMount {
+  x: number;
+  y: number;
+  z: number;
+  scale: number;
+  phase: number;
+}
+
+interface BrazierLightMount {
+  light: THREE.PointLight;
+  baseX: number;
+  baseY: number;
+  baseZ: number;
+  baseIntensity: number;
+  phase: number;
+}
+
+interface ChasmMistPatch {
+  baseX: number;
+  baseY: number;
+  baseZ: number;
+  width: number;
+  depth: number;
+  speedX: number;
+  speedZ: number;
+  bobAmp: number;
+  bobSpeed: number;
+  yaw: number;
+  yawSpeed: number;
+  phase: number;
+}
+
+interface EmberSparkSeed {
+  brazierIdx: number;
+  speed: number;
+  offset: number;
+  radius: number;
+  swirlSpeed: number;
+  phase: number;
+}
+
 const _pos = new THREE.Vector3();
 const _quat = new THREE.Quaternion();
 const _euler = new THREE.Euler();
 const _scale = new THREE.Vector3(1, 1, 1);
 const _mat = new THREE.Matrix4();
+
+const _animPos = new THREE.Vector3();
+const _animQuat = new THREE.Quaternion();
+const _animEuler = new THREE.Euler();
+const _animScale = new THREE.Vector3(1, 1, 1);
+const _animMat = new THREE.Matrix4();
 
 function clamp01(v: number): number {
   return v < 0 ? 0 : v > 1 ? 1 : v;
@@ -330,7 +377,10 @@ function buildChasmFloorAndGorgeCliffs(arenaRoot: THREE.Group, pbr: PbrMaterialS
   arenaRoot.add(floorMesh);
 }
 
-function addViaductSpansAndCentralIsland(buckets: GeometryBuckets): void {
+function addViaductSpansAndCentralIsland(
+  buckets: GeometryBuckets,
+  brazierMounts: BrazierMount[],
+): void {
   const addSpan = (ptsData: Array<[number, number]>, width: number) => {
     const pts = ptsData.map(([x, z]) => new THREE.Vector3(x, 0, z));
 
@@ -565,6 +615,13 @@ function addViaductSpansAndCentralIsland(buckets: GeometryBuckets): void {
       pushGeo(buckets.ashlar, new THREE.CylinderGeometry(0.26, 0.36, 0.56, 8), bx, 0.34, bz);
       pushGeo(buckets.orcIron, new THREE.CylinderGeometry(0.32, 0.18, 0.28, 8), bx, 0.72, bz);
       pushGeo(buckets.emberGlow, new THREE.DodecahedronGeometry(0.2, 0), bx, 0.84, bz);
+      brazierMounts.push({
+        x: bx,
+        y: 0.88,
+        z: bz,
+        scale: 0.82,
+        phase: bx * 0.73 + bz * 1.17,
+      });
     }
   }
 }
@@ -574,7 +631,8 @@ function addGondorianGatehouse(
   gx: number,
   gz: number,
   scale: number,
-  brazierLights: THREE.PointLight[],
+  lightMounts: BrazierLightMount[],
+  brazierMounts: BrazierMount[],
   arenaRoot: THREE.Group,
 ): void {
   const localPush = (
@@ -761,6 +819,13 @@ function addGondorianGatehouse(
     localPush(buckets.ashlar, new THREE.CylinderGeometry(0.42, 0.32, 0.18, 8), bx, 1.0, zOff);
     localPush(buckets.orcIron, new THREE.CylinderGeometry(0.4, 0.2, 0.32, 8), bx, 1.22, zOff);
     localPush(buckets.emberGlow, new THREE.DodecahedronGeometry(0.26, 0), bx, 1.36, zOff);
+    brazierMounts.push({
+      x: gx + bx * scale,
+      y: 1.41 * scale,
+      z: gz + zOff * scale,
+      scale,
+      phase: gx * 0.31 + zOff * 1.41 + gz * 0.19,
+    });
   }
 
   // One warm ambient torch PointLight per Gondorian gatehouse (<= 4 total across level)
@@ -768,7 +833,14 @@ function addGondorianGatehouse(
   light.position.set(gx - 1.3 * scale, 2.0 * scale, gz);
   light.castShadow = false;
   arenaRoot.add(light);
-  brazierLights.push(light);
+  lightMounts.push({
+    light,
+    baseX: light.position.x,
+    baseY: light.position.y,
+    baseZ: light.position.z,
+    baseIntensity: 2.4,
+    phase: gz * 0.43 + 0.8,
+  });
 }
 
 function addOrcBreachGate(
@@ -777,7 +849,8 @@ function addOrcBreachGate(
   gz: number,
   rotY: number,
   scale: number,
-  brazierLights: THREE.PointLight[],
+  lightMounts: BrazierLightMount[],
+  brazierMounts: BrazierMount[],
   arenaRoot: THREE.Group,
 ): void {
   const foot = -0.5;
@@ -939,6 +1012,17 @@ function addOrcBreachGate(
       1.0,
       0.92,
     );
+    const cos = Math.cos(rotY);
+    const sin = Math.sin(rotY);
+    const lx = side * 1.68 * scale;
+    const lz = 0.92 * scale;
+    brazierMounts.push({
+      x: gx + lx * cos + lz * sin,
+      y: 1.04 * scale,
+      z: gz - lx * sin + lz * cos,
+      scale: scale * 0.95,
+      phase: gz * 0.57 + side * 1.9,
+    });
   }
 
   // Heavy rough-hewn timber crossbeams spanning the breach opening
@@ -976,7 +1060,14 @@ function addOrcBreachGate(
   light.position.set(gx + 1.0, 1.8 * scale, gz);
   light.castShadow = false;
   arenaRoot.add(light);
-  brazierLights.push(light);
+  lightMounts.push({
+    light,
+    baseX: light.position.x,
+    baseY: light.position.y,
+    baseZ: light.position.z,
+    baseIntensity: 2.1,
+    phase: gz * 0.37 + 2.4,
+  });
 }
 
 function addAbutmentsAndEastCurtainWall(buckets: GeometryBuckets): void {
@@ -1382,13 +1473,282 @@ function addSparseRimConifers(
   arenaRoot.add(canopyInst);
 }
 
+function createChasmMistTexture(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.clearRect(0, 0, size, size);
+  const rand = createSeededRand(4021);
+  const puffs = [
+    { x: 0.5, y: 0.5, r: 0.46, a: 0.34 },
+    { x: 0.34, y: 0.46, r: 0.32, a: 0.24 },
+    { x: 0.66, y: 0.54, r: 0.31, a: 0.24 },
+    { x: 0.48, y: 0.34, r: 0.28, a: 0.2 },
+    { x: 0.52, y: 0.66, r: 0.28, a: 0.2 },
+  ];
+
+  for (const puff of puffs) {
+    const cx = puff.x * size + (rand() - 0.5) * 4;
+    const cy = puff.y * size + (rand() - 0.5) * 4;
+    const rad = puff.r * size;
+    const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, rad);
+    grad.addColorStop(0, `rgba(226, 234, 242, ${puff.a})`);
+    grad.addColorStop(0.55, `rgba(205, 218, 230, ${puff.a * 0.45})`);
+    grad.addColorStop(1, 'rgba(185, 200, 214, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function setupLevel2EnvAnimations(
+  arenaRoot: THREE.Group,
+  emberMat: THREE.MeshStandardMaterial,
+  lightMounts: BrazierLightMount[],
+  brazierMounts: BrazierMount[],
+): void {
+  const rand = createSeededRand(7331);
+
+  // 1. Subtle chasm abyss mist wisps drifting deep below the viaduct deck (y ∈ [-10.8, -5.2])
+  const mistCount = 16;
+  const mistPatches: ChasmMistPatch[] = [];
+  for (let i = 0; i < mistCount; i++) {
+    mistPatches.push({
+      baseX: -22 + (i / mistCount) * 44 + (rand() - 0.5) * 4,
+      baseY: -10.8 + (i % 4) * 1.65 + (rand() - 0.5) * 0.8,
+      baseZ: -12.5 + rand() * 25.0,
+      width: 11.5 + rand() * 7.5,
+      depth: 8.5 + rand() * 5.5,
+      speedX: (i % 2 === 0 ? 1 : -1) * (0.35 + rand() * 0.35),
+      speedZ: 0.14 + rand() * 0.18,
+      bobAmp: 0.28 + rand() * 0.25,
+      bobSpeed: 0.28 + rand() * 0.22,
+      yaw: rand() * Math.PI * 2,
+      yawSpeed: (rand() - 0.5) * 0.04,
+      phase: rand() * Math.PI * 2,
+    });
+  }
+
+  const mistTex = createChasmMistTexture();
+  const mistGeo = new THREE.PlaneGeometry(1, 1);
+  mistGeo.rotateX(-Math.PI * 0.5);
+  const mistMat = new THREE.MeshBasicMaterial({
+    color: 0x8ea0b2,
+    map: mistTex ?? undefined,
+    transparent: true,
+    opacity: mistTex ? 0.18 : 0.07,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const mistInst = new THREE.InstancedMesh(mistGeo, mistMat, mistPatches.length);
+  mistInst.matrixAutoUpdate = false;
+  mistInst.frustumCulled = false;
+
+  const tmpColor = new THREE.Color();
+  const mistPalette = [0x8295a6, 0x91a4b5, 0x768899, 0x9bb0c1];
+  for (let i = 0; i < mistPatches.length; i++) {
+    mistInst.setColorAt(i, tmpColor.setHex(mistPalette[i % mistPalette.length]));
+  }
+  if (mistInst.instanceColor) mistInst.instanceColor.needsUpdate = true;
+  arenaRoot.add(mistInst);
+
+  // 2. Swaying brazier fire tongues (2 layers per brazier: outer amber + inner gold core)
+  const flameGeo = new THREE.ConeGeometry(0.16, 0.54, 5, 1);
+  flameGeo.translate(0, 0.25, 0);
+  const flameMat = new THREE.MeshBasicMaterial({
+    color: 0xffffff,
+    transparent: true,
+    opacity: 0.84,
+    depthWrite: false,
+  });
+  const flameCount = Math.max(1, brazierMounts.length * 2);
+  const flameInst = new THREE.InstancedMesh(flameGeo, flameMat, flameCount);
+  flameInst.matrixAutoUpdate = false;
+  flameInst.frustumCulled = false;
+
+  for (let i = 0; i < brazierMounts.length; i++) {
+    flameInst.setColorAt(i * 2, tmpColor.setHex(0xd95f18));
+    flameInst.setColorAt(i * 2 + 1, tmpColor.setHex(0xf6ad3c));
+  }
+  if (flameInst.instanceColor) flameInst.instanceColor.needsUpdate = true;
+  arenaRoot.add(flameInst);
+
+  // 3. Rising ember sparks drifting softly from each brazier
+  const sparksPerBrazier = 3;
+  const sparkSeeds: EmberSparkSeed[] = [];
+  for (let i = 0; i < brazierMounts.length; i++) {
+    for (let k = 0; k < sparksPerBrazier; k++) {
+      sparkSeeds.push({
+        brazierIdx: i,
+        speed: 0.42 + rand() * 0.34,
+        offset: rand(),
+        radius: 0.1 + rand() * 0.14,
+        swirlSpeed: 2.2 + rand() * 2.1,
+        phase: rand() * Math.PI * 2,
+      });
+    }
+  }
+
+  const sparkGeo = new THREE.OctahedronGeometry(0.04, 0);
+  const sparkMat = new THREE.MeshBasicMaterial({
+    color: 0xffb347,
+    transparent: true,
+    opacity: 0.85,
+    depthWrite: false,
+  });
+  const sparkInst = new THREE.InstancedMesh(
+    sparkGeo,
+    sparkMat,
+    Math.max(1, sparkSeeds.length),
+  );
+  sparkInst.matrixAutoUpdate = false;
+  sparkInst.frustumCulled = false;
+  arenaRoot.add(sparkInst);
+
+  let disposed = false;
+  let fallbackElapsed = 0;
+
+  const updateLevelEnv = (dt: number, elapsed: number): void => {
+    if (disposed) return;
+    if (Number.isFinite(elapsed)) {
+      fallbackElapsed = elapsed;
+    } else if (Number.isFinite(dt) && dt > 0) {
+      fallbackElapsed += dt;
+    }
+    const t = fallbackElapsed;
+
+    // Chasm abyss mist drift (strictly zero heap allocations)
+    const spanX = 48;
+    for (let i = 0; i < mistPatches.length; i++) {
+      const m = mistPatches[i];
+      const wrappedX = ((((m.baseX + t * m.speedX + 24) % spanX) + spanX) % spanX) - 24;
+      const z = m.baseZ + Math.sin(t * m.speedZ + m.phase) * 1.45;
+      const y = m.baseY + Math.sin(t * m.bobSpeed + m.phase) * m.bobAmp;
+      const edgeFade = smoothstep(24, 17.5, Math.abs(wrappedX));
+      const breathe = 0.94 + 0.08 * Math.sin(t * 0.35 + m.phase);
+
+      _animPos.set(wrappedX, y, z);
+      _animEuler.set(0, m.yaw + t * m.yawSpeed, 0, 'XYZ');
+      _animQuat.setFromEuler(_animEuler);
+      _animScale.set(m.width * breathe * edgeFade, 1, m.depth * breathe * edgeFade);
+      _animMat.compose(_animPos, _animQuat, _animScale);
+      mistInst.setMatrixAt(i, _animMat);
+    }
+    mistInst.instanceMatrix.needsUpdate = true;
+
+    // Swaying brazier flames
+    for (let i = 0; i < brazierMounts.length; i++) {
+      const b = brazierMounts[i];
+      const flicker =
+        0.92 +
+        0.18 * Math.sin(t * 5.8 + b.phase) +
+        0.09 * Math.sin(t * 11.3 + b.phase * 1.7);
+      const swayX = Math.sin(t * 3.4 + b.phase) * 0.16;
+      const swayZ = Math.cos(t * 2.9 + b.phase * 1.3) * 0.14;
+
+      // Outer amber flame tongue
+      _animPos.set(b.x, b.y, b.z);
+      _animEuler.set(swayX, b.phase + t * 0.6, swayZ, 'XYZ');
+      _animQuat.setFromEuler(_animEuler);
+      const outerW = b.scale * (0.95 + 0.08 * Math.sin(t * 7.1 + b.phase));
+      _animScale.set(outerW, b.scale * flicker, outerW);
+      _animMat.compose(_animPos, _animQuat, _animScale);
+      flameInst.setMatrixAt(i * 2, _animMat);
+
+      // Inner bright core tongue
+      _animEuler.set(-swayX * 0.7, b.phase - t * 0.85, swayZ * 1.15, 'XYZ');
+      _animQuat.setFromEuler(_animEuler);
+      const innerW = b.scale * 0.56;
+      _animScale.set(innerW, b.scale * flicker * 0.72, innerW);
+      _animMat.compose(_animPos, _animQuat, _animScale);
+      flameInst.setMatrixAt(i * 2 + 1, _animMat);
+    }
+    flameInst.instanceMatrix.needsUpdate = true;
+
+    // Rising brazier ember sparks
+    for (let i = 0; i < sparkSeeds.length; i++) {
+      const s = sparkSeeds[i];
+      const b = brazierMounts[s.brazierIdx];
+      const u = (t * s.speed + s.offset) % 1;
+      const lifeScale = Math.sin(u * Math.PI) * b.scale;
+      const angle = t * s.swirlSpeed + s.phase;
+      const radial = s.radius * (0.4 + u * 1.4) * b.scale;
+
+      _animPos.set(
+        b.x + Math.cos(angle) * radial,
+        b.y + 0.08 + u * 1.35 * b.scale,
+        b.z + Math.sin(angle) * radial,
+      );
+      _animEuler.set(t * 2.1 + s.phase, t * 1.7, 0, 'XYZ');
+      _animQuat.setFromEuler(_animEuler);
+      _animScale.set(lifeScale, lifeScale, lifeScale);
+      _animMat.compose(_animPos, _animQuat, _animScale);
+      sparkInst.setMatrixAt(i, _animMat);
+    }
+    sparkInst.instanceMatrix.needsUpdate = true;
+
+    // Warm gatehouse brazier PointLight flicker & subtle wind-sway
+    for (let i = 0; i < lightMounts.length; i++) {
+      const lm = lightMounts[i];
+      const flicker =
+        0.88 +
+        0.1 * Math.sin(t * 6.3 + lm.phase) +
+        0.06 * Math.sin(t * 11.7 + lm.phase * 1.7) +
+        0.04 * Math.cos(t * 17.1 + lm.phase * 0.6);
+      lm.light.intensity = lm.baseIntensity * flicker;
+      lm.light.position.set(
+        lm.baseX + Math.sin(t * 2.9 + lm.phase) * 0.07,
+        lm.baseY + Math.sin(t * 4.7 + lm.phase * 1.3) * 0.04,
+        lm.baseZ + Math.cos(t * 2.4 + lm.phase) * 0.07,
+      );
+    }
+
+    // Gentle glowing coal pulse across all braziers & bridge seams
+    emberMat.emissiveIntensity =
+      1.35 + 0.22 * Math.sin(t * 3.4) + 0.1 * Math.sin(t * 7.9);
+  };
+
+  const disposeLevelEnv = (): void => {
+    if (disposed) return;
+    disposed = true;
+    arenaRoot.remove(mistInst);
+    arenaRoot.remove(flameInst);
+    arenaRoot.remove(sparkInst);
+    mistGeo.dispose();
+    mistMat.dispose();
+    mistTex?.dispose();
+    flameGeo.dispose();
+    flameMat.dispose();
+    sparkGeo.dispose();
+    sparkMat.dispose();
+  };
+
+  // Initialize instance matrices at t = 0 before first frame
+  updateLevelEnv(0, 0);
+
+  arenaRoot.userData.updateLevelEnv = updateLevelEnv;
+  arenaRoot.userData.disposeLevelEnv = disposeLevelEnv;
+}
+
 /**
  * Builds the complete Level 2 (Shattered Causeway) Tolkien-inspired environment:
  * - Displaced 48x48 chasm floor & jagged outer gorge cliffs (pbr.granite)
  * - 4 suspended stone viaduct spans + Central Bridge Island (pbr.warRoad, pbr.ashlar, subtle amber-iron braziers)
  * - Western & Eastern cliff abutments, curtain wall, 2 Gondorian stone gatehouses, 2 Orc breach gates
  * - Ruined watchtowers, jagged perimeter monoliths & sparse instanced rim conifers
- * Merged per material (~11 draw calls total).
+ * - Grounded chasm mist drift & swaying brazier firelight animations (updateLevelEnv / disposeLevelEnv)
+ * Merged per material (~14 draw calls total).
  */
 export function buildLevel2ShatteredCauseway(
   arenaRoot: THREE.Group,
@@ -1405,20 +1765,21 @@ export function buildLevel2ShatteredCauseway(
     banner: [],
     emberGlow: [],
   };
-  const brazierLights: THREE.PointLight[] = [];
+  const lightMounts: BrazierLightMount[] = [];
+  const brazierMounts: BrazierMount[] = [];
 
   // 1. Displaced 48x48 chasm floor & perimeter gorge cliffs (1 draw call)
   buildChasmFloorAndGorgeCliffs(arenaRoot, pbr);
 
   // 2. 4 Suspended stone viaduct spans + Central Bridge Island
-  addViaductSpansAndCentralIsland(buckets);
+  addViaductSpansAndCentralIsland(buckets, brazierMounts);
 
   // 3. Western & Eastern cliff abutments, East curtain wall & Tolkien gates
   addAbutmentsAndEastCurtainWall(buckets);
-  addGondorianGatehouse(buckets, 18.5, -6.5, 0.84, brazierLights, arenaRoot);
-  addGondorianGatehouse(buckets, 18.5, 6.5, 0.84, brazierLights, arenaRoot);
-  addOrcBreachGate(buckets, -18.9, -8.5, Math.PI * 0.5, 0.92, brazierLights, arenaRoot);
-  addOrcBreachGate(buckets, -18.9, 8.5, Math.PI * 0.5, 0.92, brazierLights, arenaRoot);
+  addGondorianGatehouse(buckets, 18.5, -6.5, 0.84, lightMounts, brazierMounts, arenaRoot);
+  addGondorianGatehouse(buckets, 18.5, 6.5, 0.84, lightMounts, brazierMounts, arenaRoot);
+  addOrcBreachGate(buckets, -18.9, -8.5, Math.PI * 0.5, 0.92, lightMounts, brazierMounts, arenaRoot);
+  addOrcBreachGate(buckets, -18.9, 8.5, Math.PI * 0.5, 0.92, lightMounts, brazierMounts, arenaRoot);
 
   // 4. Ruined watchtowers & jagged chasm monoliths
   addRuinedWatchtowersAndMonoliths(buckets, levelCfg);
@@ -1448,4 +1809,7 @@ export function buildLevel2ShatteredCauseway(
 
   // 5. Sparse instanced gnarled conifers along outer gorge ledges (2 draw calls)
   addSparseRimConifers(arenaRoot, levelCfg, pbr);
+
+  // 6. Grounded chasm abyss mist drift & swaying brazier firelight (3 draw calls)
+  setupLevel2EnvAnimations(arenaRoot, emberMat, lightMounts, brazierMounts);
 }

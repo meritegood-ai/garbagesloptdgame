@@ -7,13 +7,71 @@ type PbrMaterialSetWithValley = PbrMaterialSet & {
   valleyGrass?: THREE.MeshStandardMaterial;
 };
 
+interface BrazierAnchor {
+  x: number;
+  y: number;
+  z: number;
+  scale: number;
+  isEastern: boolean;
+  phase: number;
+}
+
+interface BrazierLightAnim {
+  light: THREE.PointLight;
+  baseX: number;
+  baseY: number;
+  baseZ: number;
+  baseIntensity: number;
+  baseColor: THREE.Color;
+  hotColor: THREE.Color;
+  phase: number;
+}
+
+interface BannerBuildAccumulator {
+  positions: number[];
+  normals: number[];
+  uvs: number[];
+  colors: number[];
+  indices: number[];
+  dropWeight: number[];
+  acrossCoord: number[];
+  waveAxis: number[];
+  tangentDir: number[];
+  centerBias: number[];
+  minOutBias: number[];
+  phase: number[];
+  ampScale: number[];
+}
+
+interface FlameInstanceState {
+  x: number;
+  y: number;
+  z: number;
+  scaleXZ: number;
+  scaleY: number;
+  phase: number;
+  speed: number;
+  yaw: number;
+  leanWind: number;
+}
+
+interface SparkInstanceState {
+  x: number;
+  y: number;
+  z: number;
+  speed: number;
+  phase: number;
+  orbitRadius: number;
+  maxRise: number;
+  size: number;
+}
+
 interface GeometryBuckets {
   ashlar: THREE.BufferGeometry[];
   granite: THREE.BufferGeometry[];
   slateRoof: THREE.BufferGeometry[];
   orcIron: THREE.BufferGeometry[];
   charredTimber: THREE.BufferGeometry[];
-  banner: THREE.BufferGeometry[];
   emberGlow: THREE.BufferGeometry[];
 }
 
@@ -32,11 +90,20 @@ const MERGE_X = 8.5;
 const MERGE_Z = 0.0;
 const MERGE_CLAMP_START_X = 3.2;
 
+const WIND_DIR_X = -0.94;
+const WIND_DIR_Z = 0.34;
+
 const _pos = new THREE.Vector3();
 const _quat = new THREE.Quaternion();
 const _euler = new THREE.Euler();
 const _scale = new THREE.Vector3(1, 1, 1);
 const _mat = new THREE.Matrix4();
+const _colorTmp = new THREE.Color();
+const _emberBaseColor = new THREE.Color(0xea580c);
+const _emberHotColor = new THREE.Color(0xff9b35);
+const _flameColorBase = new THREE.Color(0xff6b1a);
+const _flameColorMid = new THREE.Color(0xffa733);
+const _flameColorTip = new THREE.Color(0xffe082);
 
 function seededRand(seed: number): () => number {
   let s = seed >>> 0;
@@ -924,10 +991,183 @@ function addConvergenceRetainingWalls(
   }
 }
 
+function createBannerAccumulator(): BannerBuildAccumulator {
+  return {
+    positions: [],
+    normals: [],
+    uvs: [],
+    colors: [],
+    indices: [],
+    dropWeight: [],
+    acrossCoord: [],
+    waveAxis: [],
+    tangentDir: [],
+    centerBias: [],
+    minOutBias: [],
+    phase: [],
+    ampScale: [],
+  };
+}
+
+function appendVerticalBanner(
+  acc: BannerBuildAccumulator,
+  opts: {
+    originX: number;
+    originY: number;
+    originZ: number;
+    facingX: number;
+    facingZ: number;
+    width: number;
+    height: number;
+    notchDepth: number;
+    bodyHex: number;
+    trimHex: number;
+    sootHex: number;
+    phase: number;
+    ampScale: number;
+    wallMounted: boolean;
+  },
+): void {
+  const fLen = Math.hypot(opts.facingX, opts.facingZ) || 1;
+  const fx = opts.facingX / fLen;
+  const fz = opts.facingZ / fLen;
+  const rx = fz;
+  const rz = -fx;
+
+  const cols = 6;
+  const rows = 9;
+  const baseVertex = acc.positions.length / 3;
+
+  for (let i = 0; i <= rows; i++) {
+    const vNorm = i / rows;
+    for (let j = 0; j <= cols; j++) {
+      const uNorm = j / cols;
+      const across = uNorm * 2 - 1;
+      const colH = opts.height - opts.notchDepth * (1 - Math.abs(across));
+
+      const vx = opts.originX + rx * (across * opts.width * 0.5);
+      const vy = opts.originY - vNorm * colH;
+      const vz = opts.originZ + rz * (across * opts.width * 0.5);
+
+      acc.positions.push(vx, vy, vz);
+      acc.normals.push(fx, 0, fz);
+      acc.uvs.push(uNorm, 1 - vNorm);
+
+      _colorTmp.setHex(opts.bodyHex);
+      if (Math.abs(across) < 0.22 && vNorm > 0.18 && vNorm < 0.68) {
+        _colorTmp.lerp(new THREE.Color(opts.trimHex), 0.72);
+      }
+      if (vNorm > 0.65) {
+        const sootT = (vNorm - 0.65) / 0.35;
+        _colorTmp.lerp(new THREE.Color(opts.sootHex), sootT * 0.65);
+      }
+      acc.colors.push(_colorTmp.r, _colorTmp.g, _colorTmp.b);
+
+      acc.dropWeight.push(vNorm);
+      acc.acrossCoord.push(across);
+      acc.waveAxis.push(fx, 0, fz);
+      acc.tangentDir.push(0, -1, 0);
+      acc.centerBias.push(opts.wallMounted ? 0.42 : 0.0);
+      acc.minOutBias.push(opts.wallMounted ? -0.05 : -2.0);
+      acc.phase.push(opts.phase);
+      acc.ampScale.push(opts.ampScale);
+    }
+  }
+
+  for (let i = 0; i < rows; i++) {
+    for (let j = 0; j < cols; j++) {
+      const a = baseVertex + i * (cols + 1) + j;
+      const b = a + 1;
+      const c = a + (cols + 1);
+      const d = c + 1;
+      acc.indices.push(a, c, b, b, c, d);
+    }
+  }
+}
+
+function appendHorizontalPennant(
+  acc: BannerBuildAccumulator,
+  opts: {
+    originX: number;
+    originY: number;
+    originZ: number;
+    dirX: number;
+    dirZ: number;
+    length: number;
+    baseHeight: number;
+    tipHeight: number;
+    notchDepth: number;
+    bodyHex: number;
+    trimHex: number;
+    sootHex: number;
+    phase: number;
+    ampScale: number;
+  },
+): void {
+  const dLen = Math.hypot(opts.dirX, opts.dirZ) || 1;
+  const dx = opts.dirX / dLen;
+  const dz = opts.dirZ / dLen;
+  const nx = -dz;
+  const nz = dx;
+
+  const cols = 10;
+  const rows = 4;
+  const baseVertex = acc.positions.length / 3;
+
+  for (let r = 0; r <= rows; r++) {
+    const vNorm = r / rows;
+    const across = vNorm * 2 - 1;
+    for (let c = 0; c <= cols; c++) {
+      const uNorm = c / cols;
+      const colLen = opts.length - opts.notchDepth * (1 - Math.abs(across));
+      const halfH = lerp(opts.baseHeight * 0.5, opts.tipHeight * 0.5, uNorm);
+
+      const vx = opts.originX + dx * (uNorm * colLen);
+      const vy = opts.originY + across * halfH;
+      const vz = opts.originZ + dz * (uNorm * colLen);
+
+      acc.positions.push(vx, vy, vz);
+      acc.normals.push(nx, 0, nz);
+      acc.uvs.push(uNorm, vNorm);
+
+      _colorTmp.setHex(opts.bodyHex);
+      if (Math.abs(across) < 0.25 && uNorm > 0.12 && uNorm < 0.65) {
+        _colorTmp.lerp(new THREE.Color(opts.trimHex), 0.72);
+      }
+      if (uNorm > 0.65) {
+        const sootT = (uNorm - 0.65) / 0.35;
+        _colorTmp.lerp(new THREE.Color(opts.sootHex), sootT * 0.68);
+      }
+      acc.colors.push(_colorTmp.r, _colorTmp.g, _colorTmp.b);
+
+      acc.dropWeight.push(uNorm);
+      acc.acrossCoord.push(across);
+      acc.waveAxis.push(nx, 0, nz);
+      acc.tangentDir.push(dx, 0, dz);
+      acc.centerBias.push(0.0);
+      acc.minOutBias.push(-2.0);
+      acc.phase.push(opts.phase);
+      acc.ampScale.push(opts.ampScale);
+    }
+  }
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const a = baseVertex + r * (cols + 1) + c;
+      const b = a + 1;
+      const cIdx = a + (cols + 1);
+      const d = cIdx + 1;
+      acc.indices.push(a, b, cIdx, b, d, cIdx);
+    }
+  }
+}
+
 function addGondorianEastGatehouse(
   buckets: GeometryBuckets,
   sampleHeight: (x: number, z: number) => number,
-  brazierLights: THREE.PointLight[],
+  brazierLights: BrazierLightAnim[],
+  brazierAnchors: BrazierAnchor[],
+  bannerAcc: BannerBuildAccumulator,
   arenaRoot: THREE.Group,
 ): void {
   const gx = 19.0;
@@ -936,7 +1176,8 @@ function addGondorianEastGatehouse(
   const foot = -0.65;
 
   // Twin austere octagonal watchtowers flanking the East Citadel exit
-  for (const zOff of [-2.95, 2.95]) {
+  for (let tIdx = 0; tIdx < 2; tIdx++) {
+    const zOff = tIdx === 0 ? -2.95 : 2.95;
     const tx = gx + 0.25;
     const tz = gz + zOff;
     const towerGround = Math.min(baseY, sampleHeight(tx, tz));
@@ -1001,7 +1242,7 @@ function addGondorianEastGatehouse(
       );
     }
 
-    // Dark weathered slate spire + blackened-iron finial
+    // Dark weathered slate spire + blackened-iron finial + tall pennant mast
     pushGeo(
       buckets.slateRoof,
       new THREE.ConeGeometry(1.44, 2.85, 8),
@@ -1023,8 +1264,39 @@ function addGondorianEastGatehouse(
       towerGround + 10.28,
       tz,
     );
+    pushGeo(
+      buckets.orcIron,
+      new THREE.CylinderGeometry(0.025, 0.04, 0.85, 5),
+      tx,
+      towerGround + 10.95,
+      tz,
+    );
+    pushGeo(
+      buckets.orcIron,
+      new THREE.ConeGeometry(0.055, 0.18, 4),
+      tx,
+      towerGround + 11.42,
+      tz,
+    );
 
-    // Muted weathered slate-charcoal Gondorian banner on West face
+    appendHorizontalPennant(bannerAcc, {
+      originX: tx,
+      originY: towerGround + 11.08,
+      originZ: tz,
+      dirX: WIND_DIR_X,
+      dirZ: WIND_DIR_Z,
+      length: 1.65,
+      baseHeight: 0.44,
+      tipHeight: 0.15,
+      notchDepth: 0.28,
+      bodyHex: 0x2a3b4f,
+      trimHex: 0x738496,
+      sootHex: 0x161f29,
+      phase: 0.9 + tIdx * 2.1,
+      ampScale: 0.26,
+    });
+
+    // Wind-whipped weathered slate-indigo Gondorian war banner on West face
     const bannerX = tx - 1.76;
     pushGeo(
       buckets.charredTimber,
@@ -1043,27 +1315,22 @@ function addGondorianEastGatehouse(
       towerGround + 5.25,
       tz,
     );
-    pushGeo(
-      buckets.banner,
-      new THREE.BoxGeometry(0.06, 2.15, 0.78),
-      bannerX,
-      towerGround + 4.12,
-      tz,
-    );
-    pushGeo(
-      buckets.banner,
-      new THREE.BoxGeometry(0.06, 0.36, 0.26),
-      bannerX,
-      towerGround + 2.9,
-      tz - 0.24,
-    );
-    pushGeo(
-      buckets.banner,
-      new THREE.BoxGeometry(0.06, 0.36, 0.26),
-      bannerX,
-      towerGround + 2.9,
-      tz + 0.24,
-    );
+    appendVerticalBanner(bannerAcc, {
+      originX: bannerX,
+      originY: towerGround + 5.25,
+      originZ: tz,
+      facingX: -1,
+      facingZ: 0,
+      width: 0.82,
+      height: 2.38,
+      notchDepth: 0.42,
+      bodyHex: 0x263547,
+      trimHex: 0x6c7c8e,
+      sootHex: 0x151d26,
+      phase: tIdx * 1.85,
+      ampScale: 0.36,
+      wallMounted: true,
+    });
   }
 
   // Central gatehouse bridge & arched portal
@@ -1213,8 +1480,9 @@ function addGondorianEastGatehouse(
     );
   }
 
-  // Twin warm ember braziers flanking the archway (illuminated by 1 shared PointLight)
-  for (const zOff of [-1.85, 1.85]) {
+  // Twin warm ember braziers flanking the archway (illuminated by independent flickering PointLights)
+  for (let bIdx = 0; bIdx < 2; bIdx++) {
+    const zOff = bIdx === 0 ? -1.85 : 1.85;
     const bx = gx - 1.45;
     const bz = gz + zOff;
     const by = sampleHeight(bx, bz);
@@ -1229,13 +1497,31 @@ function addGondorianEastGatehouse(
     pushGeo(buckets.ashlar, new THREE.CylinderGeometry(0.44, 0.34, 0.2, 8), bx, by + 1.02, bz);
     pushGeo(buckets.orcIron, new THREE.CylinderGeometry(0.42, 0.22, 0.34, 8), bx, by + 1.24, bz);
     pushGeo(buckets.emberGlow, new THREE.DodecahedronGeometry(0.28, 0), bx, by + 1.38, bz);
-  }
 
-  const gateLight = new THREE.PointLight(0xff9642, 2.8, 13, 2);
-  gateLight.position.set(gx - 1.45, baseY + 2.05, gz);
-  gateLight.castShadow = false;
-  arenaRoot.add(gateLight);
-  brazierLights.push(gateLight);
+    brazierAnchors.push({
+      x: bx,
+      y: by + 1.42,
+      z: bz,
+      scale: 1.05,
+      isEastern: true,
+      phase: bIdx * 2.35,
+    });
+
+    const bastionLight = new THREE.PointLight(0xff9642, 2.1, 12.5, 2);
+    bastionLight.position.set(bx, by + 2.05, bz);
+    bastionLight.castShadow = false;
+    arenaRoot.add(bastionLight);
+    brazierLights.push({
+      light: bastionLight,
+      baseX: bx,
+      baseY: by + 2.05,
+      baseZ: bz,
+      baseIntensity: 2.1,
+      baseColor: new THREE.Color(0xff7e2e),
+      hotColor: new THREE.Color(0xffbf5e),
+      phase: bIdx * 2.7 + 0.4,
+    });
+  }
 }
 
 function addOrcBreachGate(
@@ -1244,7 +1530,10 @@ function addOrcBreachGate(
   gx: number,
   gz: number,
   rotY: number,
-  brazierLights: THREE.PointLight[],
+  brazierLights: BrazierLightAnim[],
+  brazierAnchors: BrazierAnchor[],
+  bannerAcc: BannerBuildAccumulator,
+  gateIndex: number,
   arenaRoot: THREE.Group,
 ): void {
   const baseY = sampleHeight(gx, gz);
@@ -1384,6 +1673,19 @@ function addOrcBreachGate(
       1.0,
       0.95,
     );
+
+    const cosR = Math.cos(rotY);
+    const sinR = Math.sin(rotY);
+    const lx = side * 1.68;
+    const lz = 0.95;
+    brazierAnchors.push({
+      x: gx + lx * cosR + lz * sinR,
+      y: baseY + 1.04,
+      z: gz - lx * sinR + lz * cosR,
+      scale: 0.88,
+      isEastern: false,
+      phase: gateIndex * 1.9 + (side > 0 ? 1.1 : 0.0),
+    });
   }
 
   localPush(buckets.charredTimber, new THREE.BoxGeometry(5.1, 0.62, 0.72), 0, 3.8, 0.05);
@@ -1415,13 +1717,51 @@ function addOrcBreachGate(
     );
   }
 
+  // Tall blackened-iron Orc war standard rising above the breach gate lintel
+  localPush(buckets.orcIron, new THREE.CylinderGeometry(0.035, 0.05, 1.95, 5), 0, 5.35, -0.15);
+  localPush(buckets.orcIron, new THREE.ConeGeometry(0.075, 0.28, 4), 0, 6.44, -0.15);
+  {
+    const cosR = Math.cos(rotY);
+    const sinR = Math.sin(rotY);
+    const stdX = gx + -0.15 * sinR;
+    const stdZ = gz + -0.15 * cosR;
+    appendHorizontalPennant(bannerAcc, {
+      originX: stdX,
+      originY: baseY + 5.95,
+      originZ: stdZ,
+      dirX: WIND_DIR_X,
+      dirZ: WIND_DIR_Z,
+      length: 1.48,
+      baseHeight: 0.5,
+      tipHeight: 0.16,
+      notchDepth: 0.34,
+      bodyHex: 0x561a1c,
+      trimHex: 0x872924,
+      sootHex: 0x240f10,
+      phase: 1.4 + gateIndex * 1.75,
+      ampScale: 0.28,
+    });
+  }
+
   const fwdX = Math.sin(rotY);
   const fwdZ = Math.cos(rotY);
+  const lightX = gx + fwdX * 1.1;
+  const lightY = baseY + 1.85;
+  const lightZ = gz + fwdZ * 1.1;
   const light = new THREE.PointLight(0xff7d33, 2.1, 10, 2);
-  light.position.set(gx + fwdX * 1.1, baseY + 1.85, gz + fwdZ * 1.1);
+  light.position.set(lightX, lightY, lightZ);
   light.castShadow = false;
   arenaRoot.add(light);
-  brazierLights.push(light);
+  brazierLights.push({
+    light,
+    baseX: lightX,
+    baseY: lightY,
+    baseZ: lightZ,
+    baseIntensity: 2.1,
+    baseColor: new THREE.Color(0xea5b1e),
+    hotColor: new THREE.Color(0xff9c45),
+    phase: 3.1 + gateIndex * 2.2,
+  });
 }
 
 function resolveOrcGateTransform(
@@ -1450,6 +1790,8 @@ function addWatchPillarRuinsAndCrags(
   buckets: GeometryBuckets,
   levelCfg: LevelConfig,
   sampleHeight: (x: number, z: number) => number,
+  brazierAnchors: BrazierAnchor[],
+  bannerAcc: BannerBuildAccumulator,
 ): void {
   const rand = seededRand(5093);
 
@@ -1471,9 +1813,36 @@ function addWatchPillarRuinsAndCrags(
           pushGeo(buckets.ashlar, new THREE.BoxGeometry(0.3, 0.44, 0.3), px + cx, py + pillarH + 0.86, pz + cz);
         }
       }
+      // Gondorian watch-pillar banner facing the convergence approach
+      pushGeo(buckets.charredTimber, new THREE.CylinderGeometry(0.04, 0.04, 0.78, 6), px, py + 3.62, pz + 0.72, 0, 0, Math.PI * 0.5);
+      pushGeo(buckets.orcIron, new THREE.BoxGeometry(0.08, 0.08, 0.24), px, py + 3.62, pz + 0.6);
+      appendVerticalBanner(bannerAcc, {
+        originX: px,
+        originY: py + 3.62,
+        originZ: pz + 0.72,
+        facingX: 0,
+        facingZ: 1,
+        width: 0.58,
+        height: 1.55,
+        notchDepth: 0.28,
+        bodyHex: 0x263547,
+        trimHex: 0x6c7c8e,
+        sootHex: 0x151d26,
+        phase: 2.6,
+        ampScale: 0.28,
+        wallMounted: true,
+      });
     }
     pushGeo(buckets.orcIron, new THREE.CylinderGeometry(0.32, 0.18, 0.28, 6), px, py + pillarH + 0.8, pz);
     pushGeo(buckets.emberGlow, new THREE.DodecahedronGeometry(0.2, 0), px, py + pillarH + 0.92, pz);
+    brazierAnchors.push({
+      x: px,
+      y: py + pillarH + 0.96,
+      z: pz,
+      scale: 0.9,
+      isEastern: true,
+      phase: side < 0 ? 1.55 : 3.85,
+    });
   }
 
   // 2. Watch-pillar & outpost ruins along the rocky divider ridges and North valley flank
@@ -2023,10 +2392,11 @@ export function buildLevel5ThreefoldBreach(
     slateRoof: [],
     orcIron: [],
     charredTimber: [],
-    banner: [],
     emberGlow: [],
   };
-  const brazierLights: THREE.PointLight[] = [];
+  const brazierLights: BrazierLightAnim[] = [];
+  const brazierAnchors: BrazierAnchor[] = [];
+  const bannerAcc = createBannerAccumulator();
 
   for (let i = 0; i < levelCfg.pads.length; i++) {
     const pad = levelCfg.pads[i];
@@ -2035,17 +2405,49 @@ export function buildLevel5ThreefoldBreach(
   }
 
   addConvergenceRetainingWalls(buckets, levelCfg, sampleHeight);
-  addGondorianEastGatehouse(buckets, sampleHeight, brazierLights, arenaRoot);
-  addOrcBreachGate(buckets, sampleHeight, northGate.x, northGate.z, northGate.rotY, brazierLights, arenaRoot);
-  addOrcBreachGate(buckets, sampleHeight, centerGate.x, centerGate.z, centerGate.rotY, brazierLights, arenaRoot);
-  addOrcBreachGate(buckets, sampleHeight, southGate.x, southGate.z, southGate.rotY, brazierLights, arenaRoot);
-  addWatchPillarRuinsAndCrags(buckets, levelCfg, sampleHeight);
+  addGondorianEastGatehouse(buckets, sampleHeight, brazierLights, brazierAnchors, bannerAcc, arenaRoot);
+  addOrcBreachGate(
+    buckets,
+    sampleHeight,
+    northGate.x,
+    northGate.z,
+    northGate.rotY,
+    brazierLights,
+    brazierAnchors,
+    bannerAcc,
+    0,
+    arenaRoot,
+  );
+  addOrcBreachGate(
+    buckets,
+    sampleHeight,
+    centerGate.x,
+    centerGate.z,
+    centerGate.rotY,
+    brazierLights,
+    brazierAnchors,
+    bannerAcc,
+    1,
+    arenaRoot,
+  );
+  addOrcBreachGate(
+    buckets,
+    sampleHeight,
+    southGate.x,
+    southGate.z,
+    southGate.rotY,
+    brazierLights,
+    brazierAnchors,
+    bannerAcc,
+    2,
+    arenaRoot,
+  );
+  addWatchPillarRuinsAndCrags(buckets, levelCfg, sampleHeight, brazierAnchors, bannerAcc);
 
-  const bannerMat = new THREE.MeshStandardMaterial({
-    color: 0x263547,
-    roughness: 0.9,
-    metalness: 0.04,
-  });
+  const ownedGeometries: THREE.BufferGeometry[] = [];
+  const ownedMaterials: THREE.Material[] = [];
+  const ownedInstancedMeshes: THREE.InstancedMesh[] = [];
+
   const emberMat = new THREE.MeshStandardMaterial({
     color: 0xffb347,
     emissive: 0xea580c,
@@ -2053,15 +2455,358 @@ export function buildLevel5ThreefoldBreach(
     roughness: 0.35,
     metalness: 0.05,
   });
+  ownedMaterials.push(emberMat);
 
   flushMergedBucket(arenaRoot, buckets.ashlar, pbr.ashlar, true, true);
   flushMergedBucket(arenaRoot, buckets.granite, pbr.granite, true, true);
   flushMergedBucket(arenaRoot, buckets.slateRoof, pbr.slateRoof, true, true);
   flushMergedBucket(arenaRoot, buckets.orcIron, pbr.orcIron, true, true);
   flushMergedBucket(arenaRoot, buckets.charredTimber, pbr.charredTimber, true, true);
-  flushMergedBucket(arenaRoot, buckets.banner, bannerMat, true, true);
   flushMergedBucket(arenaRoot, buckets.emberGlow, emberMat, false, false);
+
+  // 3b. Wind-whipped war banners (1 merged mesh with zero-allocation vertex wave updater)
+  const bannerVertCount = bannerAcc.positions.length / 3;
+  let bannerPosAttr: THREE.BufferAttribute | null = null;
+  let bannerNormAttr: THREE.BufferAttribute | null = null;
+  let bannerPosArr: Float32Array | null = null;
+  let bannerNormArr: Float32Array | null = null;
+  let bannerRestPos: Float32Array | null = null;
+  let bannerRestNorm: Float32Array | null = null;
+  let bannerDropWeight: Float32Array | null = null;
+  let bannerAcrossCoord: Float32Array | null = null;
+  let bannerWaveAxis: Float32Array | null = null;
+  let bannerTangentDir: Float32Array | null = null;
+  let bannerCenterBias: Float32Array | null = null;
+  let bannerMinOutBias: Float32Array | null = null;
+  let bannerPhase: Float32Array | null = null;
+  let bannerAmpScale: Float32Array | null = null;
+
+  if (bannerVertCount > 0) {
+    bannerRestPos = new Float32Array(bannerAcc.positions);
+    bannerRestNorm = new Float32Array(bannerAcc.normals);
+    bannerPosArr = new Float32Array(bannerAcc.positions);
+    bannerNormArr = new Float32Array(bannerAcc.normals);
+    bannerDropWeight = new Float32Array(bannerAcc.dropWeight);
+    bannerAcrossCoord = new Float32Array(bannerAcc.acrossCoord);
+    bannerWaveAxis = new Float32Array(bannerAcc.waveAxis);
+    bannerTangentDir = new Float32Array(bannerAcc.tangentDir);
+    bannerCenterBias = new Float32Array(bannerAcc.centerBias);
+    bannerMinOutBias = new Float32Array(bannerAcc.minOutBias);
+    bannerPhase = new Float32Array(bannerAcc.phase);
+    bannerAmpScale = new Float32Array(bannerAcc.ampScale);
+
+    const bannerGeo = new THREE.BufferGeometry();
+    bannerPosAttr = new THREE.BufferAttribute(bannerPosArr, 3);
+    bannerPosAttr.setUsage(THREE.DynamicDrawUsage);
+    bannerNormAttr = new THREE.BufferAttribute(bannerNormArr, 3);
+    bannerNormAttr.setUsage(THREE.DynamicDrawUsage);
+
+    bannerGeo.setAttribute('position', bannerPosAttr);
+    bannerGeo.setAttribute('normal', bannerNormAttr);
+    bannerGeo.setAttribute('uv', new THREE.Float32BufferAttribute(bannerAcc.uvs, 2));
+    bannerGeo.setAttribute('color', new THREE.Float32BufferAttribute(bannerAcc.colors, 3));
+    bannerGeo.setIndex(bannerAcc.indices);
+    bannerGeo.computeBoundingSphere();
+    if (bannerGeo.boundingSphere) {
+      bannerGeo.boundingSphere.radius += 1.2;
+    }
+
+    const bannerMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      vertexColors: true,
+      roughness: 0.88,
+      metalness: 0.04,
+      side: THREE.DoubleSide,
+    });
+
+    const bannerMesh = new THREE.Mesh(bannerGeo, bannerMat);
+    bannerMesh.castShadow = true;
+    bannerMesh.receiveShadow = true;
+    arenaRoot.add(bannerMesh);
+
+    ownedGeometries.push(bannerGeo);
+    ownedMaterials.push(bannerMat);
+  }
+
+  // 3c. Animated siege brazier flames & rising ember sparks (2 InstancedMesh draw calls)
+  const flameStates: FlameInstanceState[] = [];
+  const sparkStates: SparkInstanceState[] = [];
+  let flameInst: THREE.InstancedMesh | null = null;
+  let sparkInst: THREE.InstancedMesh | null = null;
+
+  if (brazierAnchors.length > 0) {
+    const flameGeo = new THREE.ConeGeometry(0.15, 0.56, 5);
+    flameGeo.translate(0, 0.24, 0);
+    const flameMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.88,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+
+    const sparkGeo = new THREE.OctahedronGeometry(0.036, 0);
+    const sparkMat = new THREE.MeshBasicMaterial({
+      color: 0xffb84d,
+      transparent: true,
+      opacity: 0.86,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+
+    for (let i = 0; i < brazierAnchors.length; i++) {
+      const a = brazierAnchors[i];
+      const s = a.scale;
+      flameStates.push(
+        {
+          x: a.x,
+          y: a.y,
+          z: a.z,
+          scaleXZ: 1.05 * s,
+          scaleY: 1.18 * s,
+          phase: a.phase,
+          speed: 7.4,
+          yaw: i * 1.1,
+          leanWind: a.isEastern ? 0.22 : 0.16,
+        },
+        {
+          x: a.x - 0.08 * s,
+          y: a.y - 0.02,
+          z: a.z + 0.07 * s,
+          scaleXZ: 0.78 * s,
+          scaleY: 0.9 * s,
+          phase: a.phase + 1.9,
+          speed: 9.1,
+          yaw: i * 1.1 + 2.0,
+          leanWind: a.isEastern ? 0.26 : 0.18,
+        },
+        {
+          x: a.x + 0.08 * s,
+          y: a.y - 0.02,
+          z: a.z - 0.07 * s,
+          scaleXZ: 0.72 * s,
+          scaleY: 0.82 * s,
+          phase: a.phase + 3.7,
+          speed: 10.6,
+          yaw: i * 1.1 + 4.1,
+          leanWind: a.isEastern ? 0.24 : 0.17,
+        },
+      );
+
+      for (let k = 0; k < 3; k++) {
+        sparkStates.push({
+          x: a.x,
+          y: a.y + 0.08,
+          z: a.z,
+          speed: 0.42 + ((i + k * 3) % 5) * 0.08,
+          phase: (i * 0.37 + k * 0.33) % 1,
+          orbitRadius: (0.1 + k * 0.05) * s,
+          maxRise: a.isEastern ? 1.85 : 1.45,
+          size: (0.85 + k * 0.2) * s,
+        });
+      }
+    }
+
+    flameInst = new THREE.InstancedMesh(flameGeo, flameMat, flameStates.length);
+    flameInst.matrixAutoUpdate = false;
+    flameInst.castShadow = false;
+    flameInst.receiveShadow = false;
+    for (let i = 0; i < flameStates.length; i++) {
+      const mod = i % 3;
+      const col = mod === 0 ? _flameColorTip : mod === 1 ? _flameColorMid : _flameColorBase;
+      flameInst.setColorAt(i, col);
+    }
+    if (flameInst.instanceColor) flameInst.instanceColor.needsUpdate = true;
+
+    sparkInst = new THREE.InstancedMesh(sparkGeo, sparkMat, sparkStates.length);
+    sparkInst.matrixAutoUpdate = false;
+    sparkInst.castShadow = false;
+    sparkInst.receiveShadow = false;
+
+    arenaRoot.add(flameInst);
+    arenaRoot.add(sparkInst);
+
+    ownedGeometries.push(flameGeo, sparkGeo);
+    ownedMaterials.push(flameMat, sparkMat);
+    ownedInstancedMeshes.push(flameInst, sparkInst);
+  }
 
   // 4. Sparse instanced gnarled conifers clear of lanes and pads (2 draw calls)
   addSparseValleyConifers(arenaRoot, levelCfg, pbr, sampleHeight);
+
+  let fallbackElapsed = 0;
+  let envDisposed = false;
+
+  const updateLevelEnv = (dt: number, elapsed: number): void => {
+    if (envDisposed) return;
+    const t = Number.isFinite(elapsed) ? elapsed : (fallbackElapsed += dt);
+
+    // 1. Pulse brazier coal beds
+    const coalPulse =
+      0.5 + 0.34 * Math.sin(t * 5.2) + 0.16 * Math.sin(t * 11.7 + 0.8);
+    emberMat.emissiveIntensity = 1.25 + coalPulse * 0.55;
+    emberMat.emissive.copy(_emberBaseColor).lerp(_emberHotColor, clamp01(coalPulse));
+
+    // 2. Flicker bastion & breach-gate firelight PointLights
+    for (let i = 0; i < brazierLights.length; i++) {
+      const entry = brazierLights[i];
+      const ph = entry.phase;
+      const f1 = Math.sin(t * 7.3 + ph) * 0.13;
+      const f2 = Math.sin(t * 13.7 + ph * 1.9) * 0.07;
+      const f3 = Math.cos(t * 22.1 + ph * 0.7) * 0.04;
+      const flicker = f1 + f2 + f3;
+      const heat = clamp01(0.5 + flicker * 2.1);
+
+      entry.light.intensity = entry.baseIntensity * (1.0 + flicker);
+      entry.light.color.copy(entry.baseColor).lerp(entry.hotColor, heat);
+      entry.light.position.set(
+        entry.baseX + Math.sin(t * 9.4 + ph) * 0.04,
+        entry.baseY + Math.cos(t * 12.2 + ph * 1.4) * 0.035,
+        entry.baseZ + Math.cos(t * 8.6 + ph * 0.8) * 0.04,
+      );
+    }
+
+    // 3. Animate stylized siege brazier flame tongues
+    if (flameInst) {
+      for (let i = 0; i < flameStates.length; i++) {
+        const fs = flameStates[i];
+        const ph = fs.phase;
+        const f1 = Math.sin(t * fs.speed + ph);
+        const f2 = Math.sin(t * (fs.speed * 1.71) + ph * 2.1);
+        const f3 = Math.cos(t * (fs.speed * 2.63) + ph * 0.6);
+
+        const sy = fs.scaleY * (0.86 + 0.28 * f1 + 0.12 * f2);
+        const sxz = fs.scaleXZ * (0.95 - 0.1 * f1 + 0.07 * f3);
+        const leanPitch = fs.leanWind * WIND_DIR_Z + f2 * 0.14;
+        const leanRoll = -fs.leanWind * WIND_DIR_X + f3 * 0.14;
+
+        _pos.set(fs.x + f3 * 0.018, fs.y, fs.z + f2 * 0.018);
+        _euler.set(leanPitch, fs.yaw + t * 0.65, leanRoll, 'XYZ');
+        _quat.setFromEuler(_euler);
+        _scale.set(sxz, sy, sxz);
+        _mat.compose(_pos, _quat, _scale);
+        flameInst.setMatrixAt(i, _mat);
+      }
+      flameInst.instanceMatrix.needsUpdate = true;
+    }
+
+    // 4. Animate rising wind-blown ember sparks
+    if (sparkInst) {
+      for (let i = 0; i < sparkStates.length; i++) {
+        const sp = sparkStates[i];
+        const raw = t * sp.speed + sp.phase;
+        const life = raw - Math.floor(raw);
+        const swirl = life * 6.8 + sp.phase * 12.56;
+        const fade = life < 0.18 ? life / 0.18 : 1.0 - (life - 0.18) / 0.82;
+        const drift = life * life * 0.65;
+
+        _pos.set(
+          sp.x + Math.cos(swirl) * sp.orbitRadius + WIND_DIR_X * drift,
+          sp.y + life * sp.maxRise,
+          sp.z + Math.sin(swirl) * sp.orbitRadius + WIND_DIR_Z * drift,
+        );
+        _euler.set(swirl * 0.7, swirl, swirl * 0.4, 'XYZ');
+        _quat.setFromEuler(_euler);
+        _scale.setScalar(sp.size * (fade > 0 ? fade : 0));
+        _mat.compose(_pos, _quat, _scale);
+        sparkInst.setMatrixAt(i, _mat);
+      }
+      sparkInst.instanceMatrix.needsUpdate = true;
+    }
+
+    // 5. Animate wind-whipped war banners (zero per-frame heap allocations)
+    if (
+      bannerPosAttr &&
+      bannerNormAttr &&
+      bannerPosArr &&
+      bannerNormArr &&
+      bannerRestPos &&
+      bannerRestNorm &&
+      bannerDropWeight &&
+      bannerAcrossCoord &&
+      bannerWaveAxis &&
+      bannerTangentDir &&
+      bannerCenterBias &&
+      bannerMinOutBias &&
+      bannerPhase &&
+      bannerAmpScale
+    ) {
+      for (let v = 0; v < bannerVertCount; v++) {
+        const tDrop = bannerDropWeight[v];
+        if (tDrop <= 0.0001) continue;
+
+        const ac = bannerAcrossCoord[v];
+        const ph = bannerPhase[v];
+        const amp = bannerAmpScale[v];
+
+        const gust =
+          0.74 +
+          0.24 * Math.sin(t * 0.95 + ph * 0.7) +
+          0.12 * Math.sin(t * 2.15 + ph * 1.3);
+        const w1 = Math.sin(tDrop * 5.4 - t * 6.8 + ph);
+        const w2 = Math.sin(tDrop * 10.2 - t * 11.4 + ac * 1.7 + ph * 1.9) * 0.34;
+        const w3 = Math.cos(tDrop * 3.1 - t * 4.2 + ac * 0.9 + ph * 0.5) * 0.16;
+
+        const pinEnv = tDrop * (0.4 + 0.6 * tDrop);
+        const cBias = bannerCenterBias[v];
+        const rawDisp = cBias + (1.0 - cBias) * w1 + w2 + w3;
+        const minBias = bannerMinOutBias[v];
+        const clampedDisp = rawDisp < minBias ? minBias : rawDisp;
+        const disp = pinEnv * amp * gust * clampedDisp;
+
+        const liftY =
+          Math.abs(disp) * 0.15 +
+          pinEnv * Math.sin(t * 4.8 + ph + ac * 1.2) * 0.032;
+
+        const v3 = v * 3;
+        bannerPosArr[v3] = bannerRestPos[v3] + bannerWaveAxis[v3] * disp;
+        bannerPosArr[v3 + 1] = bannerRestPos[v3 + 1] + bannerWaveAxis[v3 + 1] * disp + liftY;
+        bannerPosArr[v3 + 2] = bannerRestPos[v3 + 2] + bannerWaveAxis[v3 + 2] * disp;
+
+        const slope =
+          pinEnv *
+          amp *
+          gust *
+          (5.4 * (1.0 - cBias) * Math.cos(tDrop * 5.4 - t * 6.8 + ph) +
+            10.2 * 0.34 * Math.cos(tDrop * 10.2 - t * 11.4 + ac * 1.7 + ph * 1.9));
+
+        const nx = bannerRestNorm[v3] - bannerTangentDir[v3] * slope * 0.32;
+        const ny = bannerRestNorm[v3 + 1] - bannerTangentDir[v3 + 1] * slope * 0.32;
+        const nz = bannerRestNorm[v3 + 2] - bannerTangentDir[v3 + 2] * slope * 0.32;
+        const invLen = 1 / (Math.hypot(nx, ny, nz) || 1);
+        bannerNormArr[v3] = nx * invLen;
+        bannerNormArr[v3 + 1] = ny * invLen;
+        bannerNormArr[v3 + 2] = nz * invLen;
+      }
+
+      bannerPosAttr.needsUpdate = true;
+      bannerNormAttr.needsUpdate = true;
+    }
+  };
+
+  // Pose animated instances & banners immediately for frame 0
+  updateLevelEnv(0, 0);
+  if (flameInst) {
+    flameInst.computeBoundingSphere();
+    if (flameInst.boundingSphere) flameInst.boundingSphere.radius += 1.5;
+  }
+  if (sparkInst) {
+    sparkInst.computeBoundingSphere();
+    if (sparkInst.boundingSphere) sparkInst.boundingSphere.radius += 2.2;
+  }
+
+  arenaRoot.userData.updateLevelEnv = updateLevelEnv;
+  arenaRoot.userData.disposeLevelEnv = () => {
+    if (envDisposed) return;
+    envDisposed = true;
+    for (let i = 0; i < ownedInstancedMeshes.length; i++) {
+      ownedInstancedMeshes[i].dispose();
+    }
+    for (let i = 0; i < ownedGeometries.length; i++) {
+      ownedGeometries[i].dispose();
+    }
+    for (let i = 0; i < ownedMaterials.length; i++) {
+      ownedMaterials[i].dispose();
+    }
+  };
 }

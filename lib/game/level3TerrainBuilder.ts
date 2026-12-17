@@ -13,8 +13,43 @@ interface GeometryBuckets {
   slateRoof: THREE.BufferGeometry[];
   orcIron: THREE.BufferGeometry[];
   charredTimber: THREE.BufferGeometry[];
-  banner: THREE.BufferGeometry[];
   emberGlow: THREE.BufferGeometry[];
+}
+
+interface BannerMount {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  width: number;
+  height: number;
+  phase: number;
+}
+
+interface BrazierMount {
+  x: number;
+  y: number;
+  z: number;
+  scale: number;
+  phase: number;
+}
+
+interface BrazierLightMount {
+  light: THREE.PointLight;
+  baseX: number;
+  baseY: number;
+  baseZ: number;
+  baseIntensity: number;
+  phase: number;
+}
+
+interface EmberSparkSeed {
+  brazierIdx: number;
+  speed: number;
+  offset: number;
+  radius: number;
+  swirlSpeed: number;
+  phase: number;
 }
 
 interface RoadSample {
@@ -31,6 +66,13 @@ const _quat = new THREE.Quaternion();
 const _euler = new THREE.Euler();
 const _scale = new THREE.Vector3(1, 1, 1);
 const _mat = new THREE.Matrix4();
+
+const _animPos = new THREE.Vector3();
+const _animQuat = new THREE.Quaternion();
+const _animEuler = new THREE.Euler();
+const _animScale = new THREE.Vector3(1, 1, 1);
+const _animMat = new THREE.Matrix4();
+const _animColor = new THREE.Color();
 
 function seededRand(seed: number): () => number {
   let s = seed >>> 0;
@@ -721,6 +763,8 @@ function appendPadPlinthGeometry(
 function addChokeRetainingWalls(
   buckets: GeometryBuckets,
   levelCfg: LevelConfig,
+  bannerMounts: BannerMount[],
+  brazierMounts: BrazierMount[],
 ): void {
   // 1. Carved ashlar canyon retaining walls behind the North & South pad flanks along the central choke
   //    North wall is taller (2.5m), South wall is lower (1.45m) to preserve foreground camera sightline
@@ -778,7 +822,7 @@ function addChokeRetainingWalls(
       );
     }
 
-    // Crenellated merlons on North wall only (keeps South foreground unobstructed)
+    // Crenellated merlons, corridor banners, and buttress braziers on North wall only (keeps South foreground unobstructed)
     if (side === -1) {
       for (let mx = 3.6; mx <= 16.4; mx += 1.4) {
         pushGeo(
@@ -788,6 +832,63 @@ function addChokeRetainingWalls(
           baseY + wallH + 0.76,
           zPos + 0.28,
         );
+      }
+
+      const corridorBannerXs = [6.4, 10.1, 13.8];
+      for (let i = 0; i < corridorBannerXs.length; i++) {
+        const bx = corridorBannerXs[i];
+        const mountY = baseY + wallH + 0.51;
+        pushGeo(
+          buckets.orcIron,
+          new THREE.BoxGeometry(0.08, 0.08, 0.34),
+          bx,
+          mountY,
+          -3.6,
+        );
+        pushGeo(
+          buckets.charredTimber,
+          new THREE.CylinderGeometry(0.04, 0.04, 0.84, 6),
+          bx,
+          mountY,
+          -3.44,
+          0,
+          0,
+          Math.PI * 0.5,
+        );
+        bannerMounts.push({
+          x: bx,
+          y: mountY - 0.03,
+          z: -3.44,
+          yaw: 0,
+          width: 0.62,
+          height: 1.35,
+          phase: bx * 0.22 + i * 0.7,
+        });
+      }
+
+      for (const bx of [6.4, 13.8]) {
+        const bz = zPos - side * 0.1;
+        pushGeo(
+          buckets.orcIron,
+          new THREE.CylinderGeometry(0.3, 0.17, 0.26, 6),
+          bx,
+          baseY + wallH + 0.95,
+          bz,
+        );
+        pushGeo(
+          buckets.emberGlow,
+          new THREE.DodecahedronGeometry(0.19, 0),
+          bx,
+          baseY + wallH + 1.06,
+          bz,
+        );
+        brazierMounts.push({
+          x: bx,
+          y: baseY + wallH + 1.04,
+          z: bz,
+          scale: 0.82,
+          phase: bx * 0.37,
+        });
       }
     }
   }
@@ -808,7 +909,9 @@ function addChokeRetainingWalls(
 function addGondorianEastGatehouse(
   buckets: GeometryBuckets,
   sampleHeight: (x: number, z: number) => number,
-  brazierLights: THREE.PointLight[],
+  lightMounts: BrazierLightMount[],
+  brazierMounts: BrazierMount[],
+  bannerMounts: BannerMount[],
   arenaRoot: THREE.Group,
 ): void {
   const gx = 19.2;
@@ -905,7 +1008,7 @@ function addGondorianEastGatehouse(
       tz,
     );
 
-    // Muted weathered slate/navy Gondorian banner on West face
+    // Muted weathered slate/navy Gondorian banner on West face (animated via bannerMesh)
     const bannerX = tx - 1.76;
     pushGeo(
       buckets.charredTimber,
@@ -924,27 +1027,15 @@ function addGondorianEastGatehouse(
       towerGround + 5.25,
       tz,
     );
-    pushGeo(
-      buckets.banner,
-      new THREE.BoxGeometry(0.06, 2.15, 0.78),
-      bannerX,
-      towerGround + 4.12,
-      tz,
-    );
-    pushGeo(
-      buckets.banner,
-      new THREE.BoxGeometry(0.06, 0.36, 0.26),
-      bannerX,
-      towerGround + 2.9,
-      tz - 0.24,
-    );
-    pushGeo(
-      buckets.banner,
-      new THREE.BoxGeometry(0.06, 0.36, 0.26),
-      bannerX,
-      towerGround + 2.9,
-      tz + 0.24,
-    );
+    bannerMounts.push({
+      x: bannerX,
+      y: towerGround + 5.21,
+      z: tz,
+      yaw: -Math.PI * 0.5,
+      width: 0.78,
+      height: 2.45,
+      phase: bannerX * 0.22 + (zOff > 0 ? 1.35 : 0.2),
+    });
   }
 
   // Central gatehouse bridge & arched portal
@@ -1110,12 +1201,26 @@ function addGondorianEastGatehouse(
     pushGeo(buckets.ashlar, new THREE.CylinderGeometry(0.44, 0.34, 0.2, 8), bx, by + 1.02, bz);
     pushGeo(buckets.orcIron, new THREE.CylinderGeometry(0.42, 0.22, 0.34, 8), bx, by + 1.24, bz);
     pushGeo(buckets.emberGlow, new THREE.DodecahedronGeometry(0.28, 0), bx, by + 1.38, bz);
+    brazierMounts.push({
+      x: bx,
+      y: by + 1.36,
+      z: bz,
+      scale: 1.0,
+      phase: zOff > 0 ? 1.9 : 0.4,
+    });
 
     const light = new THREE.PointLight(0xff9642, 2.5, 11, 2);
     light.position.set(bx, by + 1.72, bz);
     light.castShadow = false;
     arenaRoot.add(light);
-    brazierLights.push(light);
+    lightMounts.push({
+      light,
+      baseX: bx,
+      baseY: by + 1.72,
+      baseZ: bz,
+      baseIntensity: 2.5,
+      phase: zOff > 0 ? 2.1 : 0.6,
+    });
   }
 }
 
@@ -1125,7 +1230,8 @@ function addOrcBreachGate(
   gx: number,
   gz: number,
   rotY: number,
-  brazierLights: THREE.PointLight[],
+  lightMounts: BrazierLightMount[],
+  brazierMounts: BrazierMount[],
   arenaRoot: THREE.Group,
 ): void {
   const baseY = sampleHeight(gx, gz);
@@ -1265,6 +1371,17 @@ function addOrcBreachGate(
       1.0,
       0.92,
     );
+    const cos = Math.cos(rotY);
+    const sin = Math.sin(rotY);
+    const lx = side * 1.68;
+    const lz = 0.92;
+    brazierMounts.push({
+      x: gx + lx * cos + lz * sin,
+      y: baseY + 0.98,
+      z: gz - lx * sin + lz * cos,
+      scale: 0.88,
+      phase: gz * 0.17 + side * 1.1,
+    });
   }
 
   localPush(buckets.charredTimber, new THREE.BoxGeometry(5.0, 0.6, 0.7), 0, 3.74, 0.05);
@@ -1300,7 +1417,14 @@ function addOrcBreachGate(
   light.position.set(gx + 1.0, baseY + 1.85, gz);
   light.castShadow = false;
   arenaRoot.add(light);
-  brazierLights.push(light);
+  lightMounts.push({
+    light,
+    baseX: gx + 1.0,
+    baseY: baseY + 1.85,
+    baseZ: gz,
+    baseIntensity: 2.0,
+    phase: gz * 0.25 + 1.4,
+  });
 }
 
 function isClearOfLevel3PlayArea(
@@ -1329,6 +1453,8 @@ function addBulwarkRuinsWatchPillarsAndCrags(
   buckets: GeometryBuckets,
   levelCfg: LevelConfig,
   sampleHeight: (x: number, z: number) => number,
+  brazierMounts: BrazierMount[],
+  bannerMounts: BannerMount[],
 ): void {
   const rand = seededRand(3079);
 
@@ -1349,9 +1475,37 @@ function addBulwarkRuinsWatchPillarsAndCrags(
           pushGeo(buckets.ashlar, new THREE.BoxGeometry(0.32, 0.45, 0.32), px + cx, py + pillarH + 0.88, pz + cz);
         }
       }
+      // Tall watch-pillar banner facing South into the merge throat
+      pushGeo(buckets.orcIron, new THREE.BoxGeometry(0.08, 0.08, 0.34), px, py + 3.85, pz + 0.73);
+      pushGeo(
+        buckets.charredTimber,
+        new THREE.CylinderGeometry(0.045, 0.045, 0.94, 6),
+        px,
+        py + 3.85,
+        pz + 0.89,
+        0,
+        0,
+        Math.PI * 0.5,
+      );
+      bannerMounts.push({
+        x: px,
+        y: py + 3.81,
+        z: pz + 0.89,
+        yaw: 0,
+        width: 0.7,
+        height: 1.68,
+        phase: px * 0.22 + 0.4,
+      });
     }
     pushGeo(buckets.orcIron, new THREE.CylinderGeometry(0.32, 0.18, 0.28, 6), px, py + pillarH + 0.82, pz);
     pushGeo(buckets.emberGlow, new THREE.DodecahedronGeometry(0.2, 0), px, py + pillarH + 0.94, pz);
+    brazierMounts.push({
+      x: px,
+      y: py + pillarH + 0.92,
+      z: pz,
+      scale: 0.86,
+      phase: side < 0 ? 0.9 : 2.5,
+    });
   }
 
   // 2. Central western divide bulwark ruins & broken watch-outposts (kept <= 2.9m tall below ChokeAerial)
@@ -1649,6 +1803,365 @@ function addSparseValleyConifers(
   arenaRoot.add(canopyInst);
 }
 
+function installLevel3EnvironmentAnimation(
+  arenaRoot: THREE.Group,
+  bannerMounts: BannerMount[],
+  brazierMounts: BrazierMount[],
+  lightMounts: BrazierLightMount[],
+  emberMat: THREE.MeshStandardMaterial,
+): void {
+  const rand = seededRand(3109);
+
+  // 1. Single-draw-call wind-swept cloth banners (Gatehouse + North Merge-Choke Corridor)
+  const COLS = 4;
+  const ROWS = 8;
+  const colsVerts = COLS + 1;
+  const rowsVerts = ROWS + 1;
+  const vertsPerBanner = colsVerts * rowsVerts;
+  const bannerCount = bannerMounts.length;
+  const totalBannerVerts = bannerCount * vertsPerBanner;
+
+  const basePos = new Float32Array(totalBannerVerts * 3);
+  const acrossX = new Float32Array(totalBannerVerts);
+  const acrossZ = new Float32Array(totalBannerVerts);
+  const outX = new Float32Array(totalBannerVerts);
+  const outZ = new Float32Array(totalBannerVerts);
+  const dropFrac = new Float32Array(totalBannerVerts);
+  const uCoord = new Float32Array(totalBannerVerts);
+  const heightScale = new Float32Array(totalBannerVerts);
+  const phaseArr = new Float32Array(totalBannerVerts);
+
+  const bannerPositions = new Float32Array(totalBannerVerts * 3);
+  const bannerNormals = new Float32Array(totalBannerVerts * 3);
+  const bannerUvs = new Float32Array(totalBannerVerts * 2);
+  const bannerIndices = new Uint16Array(bannerCount * COLS * ROWS * 6);
+
+  let vOffset = 0;
+  let idxOffset = 0;
+  for (let bIdx = 0; bIdx < bannerCount; bIdx++) {
+    const b = bannerMounts[bIdx];
+    const cosY = Math.cos(b.yaw);
+    const sinY = Math.sin(b.yaw);
+    const ax = cosY;
+    const az = -sinY;
+    const nx = sinY;
+    const nz = cosY;
+    const hScale = b.height * 0.5;
+    const baseVert = vOffset;
+
+    for (let r = 0; r < rowsVerts; r++) {
+      const drop = r / ROWS;
+      for (let c = 0; c < colsVerts; c++) {
+        const uFrac = c / COLS;
+        const u = uFrac - 0.5;
+        const notch = (1 - Math.abs(u * 2)) * 0.22 * b.height;
+        const colH = b.height - notch;
+        const lx = u * b.width;
+        const ly = -drop * colH;
+
+        const wx = b.x + ax * lx;
+        const wy = b.y + ly;
+        const wz = b.z + az * lx;
+
+        const v3 = vOffset * 3;
+        basePos[v3] = wx;
+        basePos[v3 + 1] = wy;
+        basePos[v3 + 2] = wz;
+        bannerPositions[v3] = wx;
+        bannerPositions[v3 + 1] = wy;
+        bannerPositions[v3 + 2] = wz;
+        bannerNormals[v3] = nx;
+        bannerNormals[v3 + 1] = 0;
+        bannerNormals[v3 + 2] = nz;
+
+        const v2 = vOffset * 2;
+        bannerUvs[v2] = uFrac;
+        bannerUvs[v2 + 1] = 1 - drop;
+
+        acrossX[vOffset] = ax;
+        acrossZ[vOffset] = az;
+        outX[vOffset] = nx;
+        outZ[vOffset] = nz;
+        dropFrac[vOffset] = drop;
+        uCoord[vOffset] = u;
+        heightScale[vOffset] = hScale;
+        phaseArr[vOffset] = b.phase;
+        vOffset++;
+      }
+    }
+
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const i0 = baseVert + r * colsVerts + c;
+        const i1 = i0 + 1;
+        const i2 = i0 + colsVerts;
+        const i3 = i2 + 1;
+        bannerIndices[idxOffset++] = i0;
+        bannerIndices[idxOffset++] = i2;
+        bannerIndices[idxOffset++] = i1;
+        bannerIndices[idxOffset++] = i1;
+        bannerIndices[idxOffset++] = i2;
+        bannerIndices[idxOffset++] = i3;
+      }
+    }
+  }
+
+  const bannerGeo = new THREE.BufferGeometry();
+  const bannerPosAttr = new THREE.BufferAttribute(bannerPositions, 3);
+  const bannerNormAttr = new THREE.BufferAttribute(bannerNormals, 3);
+  bannerGeo.setAttribute('position', bannerPosAttr);
+  bannerGeo.setAttribute('normal', bannerNormAttr);
+  bannerGeo.setAttribute('uv', new THREE.BufferAttribute(bannerUvs, 2));
+  bannerGeo.setIndex(new THREE.BufferAttribute(bannerIndices, 1));
+
+  const bannerMat = new THREE.MeshStandardMaterial({
+    color: 0x263547,
+    roughness: 0.9,
+    metalness: 0.04,
+    side: THREE.DoubleSide,
+  });
+  const bannerMesh = new THREE.Mesh(bannerGeo, bannerMat);
+  bannerMesh.castShadow = true;
+  bannerMesh.receiveShadow = true;
+  bannerMesh.frustumCulled = false;
+  arenaRoot.add(bannerMesh);
+
+  // 2. Flickering merge-choke, gatehouse & breach-gate brazier fire tongues (1 InstancedMesh)
+  const flameGeo = new THREE.ConeGeometry(0.15, 0.52, 5, 1);
+  flameGeo.translate(0, 0.24, 0);
+  const flameMat = new THREE.MeshBasicMaterial({
+    color: 0xffffff,
+    transparent: true,
+    opacity: 0.85,
+    depthWrite: false,
+  });
+  const flameCount = Math.max(1, brazierMounts.length * 2);
+  const flameInst = new THREE.InstancedMesh(flameGeo, flameMat, flameCount);
+  flameInst.matrixAutoUpdate = false;
+  flameInst.frustumCulled = false;
+
+  for (let i = 0; i < brazierMounts.length; i++) {
+    flameInst.setColorAt(i * 2, _animColor.setHex(0xd95f18));
+    flameInst.setColorAt(i * 2 + 1, _animColor.setHex(0xf6ad3c));
+  }
+  if (flameInst.instanceColor) flameInst.instanceColor.needsUpdate = true;
+  arenaRoot.add(flameInst);
+
+  // 3. Rising wind-blown ember sparks from braziers (1 InstancedMesh)
+  const sparksPerBrazier = 3;
+  const sparkSeeds: EmberSparkSeed[] = [];
+  for (let i = 0; i < brazierMounts.length; i++) {
+    for (let k = 0; k < sparksPerBrazier; k++) {
+      sparkSeeds.push({
+        brazierIdx: i,
+        speed: 0.44 + rand() * 0.34,
+        offset: rand(),
+        radius: 0.09 + rand() * 0.13,
+        swirlSpeed: 2.1 + rand() * 2.1,
+        phase: rand() * Math.PI * 2,
+      });
+    }
+  }
+
+  const sparkGeo = new THREE.OctahedronGeometry(0.038, 0);
+  const sparkMat = new THREE.MeshBasicMaterial({
+    color: 0xffb347,
+    transparent: true,
+    opacity: 0.86,
+    depthWrite: false,
+  });
+  const sparkInst = new THREE.InstancedMesh(
+    sparkGeo,
+    sparkMat,
+    Math.max(1, sparkSeeds.length),
+  );
+  sparkInst.matrixAutoUpdate = false;
+  sparkInst.frustumCulled = false;
+  arenaRoot.add(sparkInst);
+
+  let disposed = false;
+
+  const updateLevelEnv = (_dt: number, elapsed: number): void => {
+    if (disposed) return;
+
+    // A. Wind-swept corridor & East Gatehouse banners (strictly zero heap allocations)
+    if (totalBannerVerts > 0) {
+      const globalGust =
+        0.65 + 0.35 * Math.sin(elapsed * 0.85) + 0.14 * Math.sin(elapsed * 1.95 + 0.6);
+
+      for (let i = 0; i < totalBannerVerts; i++) {
+        const drop = dropFrac[i];
+        const i3 = i * 3;
+        if (drop <= 0) {
+          bannerPositions[i3] = basePos[i3];
+          bannerPositions[i3 + 1] = basePos[i3 + 1];
+          bannerPositions[i3 + 2] = basePos[i3 + 2];
+          continue;
+        }
+
+        const pin = drop * Math.sqrt(drop);
+        const ph = phaseArr[i];
+        const u = uCoord[i];
+        const h = heightScale[i];
+
+        const wave1 = Math.sin(elapsed * 4.6 - drop * 4.5 + ph + u * 1.3);
+        const wave2 = Math.sin(elapsed * 8.1 - drop * 7.2 + ph * 1.7 - u * 1.9) * 0.32;
+        const outDisp =
+          (0.05 * drop + (0.14 * globalGust + 0.15 * globalGust * wave1 + 0.045 * wave2) * pin) *
+          h;
+        const latDisp =
+          (0.055 * Math.sin(elapsed * 3.1 - drop * 3.0 + ph * 1.2) +
+            0.025 * Math.cos(elapsed * 6.0 + u * 2.2 - drop * 4.2)) *
+          pin *
+          h;
+        const liftY = Math.abs(outDisp) * 0.16 * drop;
+
+        bannerPositions[i3] = basePos[i3] + outX[i] * outDisp + acrossX[i] * latDisp;
+        bannerPositions[i3 + 1] = basePos[i3 + 1] + liftY;
+        bannerPositions[i3 + 2] = basePos[i3 + 2] + outZ[i] * outDisp + acrossZ[i] * latDisp;
+      }
+
+      // In-place scalar vertex normal recomputation
+      bannerNormals.fill(0);
+      const triLen = bannerIndices.length;
+      for (let t = 0; t < triLen; t += 3) {
+        const ia = bannerIndices[t] * 3;
+        const ib = bannerIndices[t + 1] * 3;
+        const ic = bannerIndices[t + 2] * 3;
+
+        const ax = bannerPositions[ia];
+        const ay = bannerPositions[ia + 1];
+        const az = bannerPositions[ia + 2];
+
+        const abx = bannerPositions[ib] - ax;
+        const aby = bannerPositions[ib + 1] - ay;
+        const abz = bannerPositions[ib + 2] - az;
+
+        const acx = bannerPositions[ic] - ax;
+        const acy = bannerPositions[ic + 1] - ay;
+        const acz = bannerPositions[ic + 2] - az;
+
+        const fnx = aby * acz - abz * acy;
+        const fny = abz * acx - abx * acz;
+        const fnz = abx * acy - aby * acx;
+
+        bannerNormals[ia] += fnx;
+        bannerNormals[ia + 1] += fny;
+        bannerNormals[ia + 2] += fnz;
+        bannerNormals[ib] += fnx;
+        bannerNormals[ib + 1] += fny;
+        bannerNormals[ib + 2] += fnz;
+        bannerNormals[ic] += fnx;
+        bannerNormals[ic + 1] += fny;
+        bannerNormals[ic + 2] += fnz;
+      }
+      for (let i = 0; i < totalBannerVerts; i++) {
+        const i3 = i * 3;
+        const nx = bannerNormals[i3];
+        const ny = bannerNormals[i3 + 1];
+        const nz = bannerNormals[i3 + 2];
+        const len = Math.hypot(nx, ny, nz) || 1;
+        bannerNormals[i3] = nx / len;
+        bannerNormals[i3 + 1] = ny / len;
+        bannerNormals[i3 + 2] = nz / len;
+      }
+
+      bannerPosAttr.needsUpdate = true;
+      bannerNormAttr.needsUpdate = true;
+    }
+
+    // B. Swaying brazier fire tongues (outer amber + inner gold core)
+    for (let i = 0; i < brazierMounts.length; i++) {
+      const b = brazierMounts[i];
+      const flicker =
+        0.92 +
+        0.18 * Math.sin(elapsed * 5.8 + b.phase) +
+        0.09 * Math.sin(elapsed * 11.3 + b.phase * 1.7);
+      const swayX = Math.sin(elapsed * 3.4 + b.phase) * 0.14;
+      const swayZ = 0.08 + Math.cos(elapsed * 2.9 + b.phase * 1.3) * 0.14;
+
+      _animPos.set(b.x, b.y, b.z);
+      _animEuler.set(swayX, b.phase + elapsed * 0.65, swayZ, 'XYZ');
+      _animQuat.setFromEuler(_animEuler);
+      const outerW = b.scale * (0.95 + 0.08 * Math.sin(elapsed * 7.1 + b.phase));
+      _animScale.set(outerW, b.scale * flicker, outerW);
+      _animMat.compose(_animPos, _animQuat, _animScale);
+      flameInst.setMatrixAt(i * 2, _animMat);
+
+      _animEuler.set(-swayX * 0.7, b.phase - elapsed * 0.9, swayZ * 1.15, 'XYZ');
+      _animQuat.setFromEuler(_animEuler);
+      const innerW = b.scale * 0.56;
+      _animScale.set(innerW, b.scale * flicker * 0.72, innerW);
+      _animMat.compose(_animPos, _animQuat, _animScale);
+      flameInst.setMatrixAt(i * 2 + 1, _animMat);
+    }
+    flameInst.instanceMatrix.needsUpdate = true;
+
+    // C. Rising wind-drifted ember sparks
+    for (let i = 0; i < sparkSeeds.length; i++) {
+      const s = sparkSeeds[i];
+      const b = brazierMounts[s.brazierIdx];
+      const u = (elapsed * s.speed + s.offset) % 1;
+      const lifeScale = Math.sin(u * Math.PI) * b.scale;
+      const angle = elapsed * s.swirlSpeed + s.phase;
+      const radial = s.radius * (0.4 + u * 1.35) * b.scale;
+      const windDriftX = u * 0.24 * b.scale;
+
+      _animPos.set(
+        b.x + windDriftX + Math.cos(angle) * radial,
+        b.y + 0.08 + u * 1.3 * b.scale,
+        b.z + Math.sin(angle) * radial,
+      );
+      _animEuler.set(elapsed * 2.1 + s.phase, elapsed * 1.7, 0, 'XYZ');
+      _animQuat.setFromEuler(_animEuler);
+      _animScale.set(lifeScale, lifeScale, lifeScale);
+      _animMat.compose(_animPos, _animQuat, _animScale);
+      sparkInst.setMatrixAt(i, _animMat);
+    }
+    sparkInst.instanceMatrix.needsUpdate = true;
+
+    // D. Warm gatehouse & breach-gate PointLight flicker
+    for (let i = 0; i < lightMounts.length; i++) {
+      const lm = lightMounts[i];
+      const flicker =
+        0.88 +
+        0.1 * Math.sin(elapsed * 6.3 + lm.phase) +
+        0.06 * Math.sin(elapsed * 11.7 + lm.phase * 1.7) +
+        0.04 * Math.cos(elapsed * 17.1 + lm.phase * 0.6);
+      lm.light.intensity = lm.baseIntensity * flicker;
+      lm.light.position.set(
+        lm.baseX + Math.sin(elapsed * 2.9 + lm.phase) * 0.06,
+        lm.baseY + Math.sin(elapsed * 4.7 + lm.phase * 1.3) * 0.04,
+        lm.baseZ + Math.cos(elapsed * 2.4 + lm.phase) * 0.06,
+      );
+    }
+
+    // E. Glowing coal bed pulse across all braziers
+    emberMat.emissiveIntensity =
+      1.35 + 0.22 * Math.sin(elapsed * 3.4) + 0.1 * Math.sin(elapsed * 7.9);
+  };
+
+  const disposeLevelEnv = (): void => {
+    if (disposed) return;
+    disposed = true;
+    arenaRoot.remove(bannerMesh);
+    arenaRoot.remove(flameInst);
+    arenaRoot.remove(sparkInst);
+    bannerGeo.dispose();
+    bannerMat.dispose();
+    flameGeo.dispose();
+    flameMat.dispose();
+    sparkGeo.dispose();
+    sparkMat.dispose();
+    emberMat.dispose();
+  };
+
+  updateLevelEnv(0, 0);
+
+  arenaRoot.userData.updateLevelEnv = updateLevelEnv;
+  arenaRoot.userData.disposeLevelEnv = disposeLevelEnv;
+}
+
 /**
  * Builds the complete Level 3 (Split-to-Merge Choke) Tolkien-inspired environment:
  * - Continuous 96x96 valley & choke canyon terrain (pbr.valleyGrass)
@@ -1656,7 +2169,8 @@ function addSparseValleyConifers(
  * - Cleared granite kerbstones + carved ashlar retaining walls along the central merge choke
  * - Austere Gondorian East Gatehouse, 2 jagged Orc breach gates, merge-choke bulwark ruins,
  *   watch-pillars, granite crags, tapered pad plinths (<= 1.08 radius), and sparse instanced conifers
- * - Merged per PBR material (~11 draw calls total)
+ * - Wind-swept corridor & gatehouse banners + flickering brazier flames, sparks & PointLights (updateLevelEnv / disposeLevelEnv)
+ * - Merged per PBR material (~13 draw calls total)
  */
 export function buildLevel3SplitMergeChoke(
   arenaRoot: THREE.Group,
@@ -1820,10 +2334,11 @@ export function buildLevel3SplitMergeChoke(
     slateRoof: [],
     orcIron: [],
     charredTimber: [],
-    banner: [],
     emberGlow: [],
   };
-  const brazierLights: THREE.PointLight[] = [];
+  const bannerMounts: BannerMount[] = [];
+  const brazierMounts: BrazierMount[] = [];
+  const lightMounts: BrazierLightMount[] = [];
 
   // Compact tapered stone plinths (<= 1.08 outer radius) under all Level 3 pads
   for (let i = 0; i < levelCfg.pads.length; i++) {
@@ -1832,17 +2347,12 @@ export function buildLevel3SplitMergeChoke(
     appendPadPlinthGeometry(buckets.ashlar, pad, baseY);
   }
 
-  addChokeRetainingWalls(buckets, levelCfg);
-  addGondorianEastGatehouse(buckets, sampleHeight, brazierLights, arenaRoot);
-  addOrcBreachGate(buckets, sampleHeight, -21.9, -10.5, Math.PI * 0.5, brazierLights, arenaRoot);
-  addOrcBreachGate(buckets, sampleHeight, -21.9, 10.5, Math.PI * 0.5, brazierLights, arenaRoot);
-  addBulwarkRuinsWatchPillarsAndCrags(buckets, levelCfg, sampleHeight);
+  addChokeRetainingWalls(buckets, levelCfg, bannerMounts, brazierMounts);
+  addGondorianEastGatehouse(buckets, sampleHeight, lightMounts, brazierMounts, bannerMounts, arenaRoot);
+  addOrcBreachGate(buckets, sampleHeight, -21.9, -10.5, Math.PI * 0.5, lightMounts, brazierMounts, arenaRoot);
+  addOrcBreachGate(buckets, sampleHeight, -21.9, 10.5, Math.PI * 0.5, lightMounts, brazierMounts, arenaRoot);
+  addBulwarkRuinsWatchPillarsAndCrags(buckets, levelCfg, sampleHeight, brazierMounts, bannerMounts);
 
-  const bannerMat = new THREE.MeshStandardMaterial({
-    color: 0x263547,
-    roughness: 0.9,
-    metalness: 0.04,
-  });
   const emberMat = new THREE.MeshStandardMaterial({
     color: 0xffb347,
     emissive: 0xea580c,
@@ -1856,9 +2366,11 @@ export function buildLevel3SplitMergeChoke(
   flushMergedBucket(arenaRoot, buckets.slateRoof, pbr.slateRoof, true, true);
   flushMergedBucket(arenaRoot, buckets.orcIron, pbr.orcIron, true, true);
   flushMergedBucket(arenaRoot, buckets.charredTimber, pbr.charredTimber, true, true);
-  flushMergedBucket(arenaRoot, buckets.banner, bannerMat, true, true);
   flushMergedBucket(arenaRoot, buckets.emberGlow, emberMat, false, false);
 
   // 4. Sparse instanced gnarled conifers clear of lanes and pads (2 draw calls)
   addSparseValleyConifers(arenaRoot, levelCfg, pbr, sampleHeight);
+
+  // 5. Wind-swept corridor/gatehouse banners & flickering merge-choke braziers
+  installLevel3EnvironmentAnimation(arenaRoot, bannerMounts, brazierMounts, lightMounts, emberMat);
 }

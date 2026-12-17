@@ -1,27 +1,9 @@
 import type { Metadata } from 'next';
-import { Cinzel, Plus_Jakarta_Sans, JetBrains_Mono } from 'next/font/google';
 import './globals.css';
 
-const cinzel = Cinzel({
-  subsets: ['latin'],
-  weight: ['600', '700'],
-  variable: '--font-display',
-  display: 'swap',
-});
-
-const jakarta = Plus_Jakarta_Sans({
-  subsets: ['latin'],
-  weight: ['400', '500', '600', '700'],
-  variable: '--font-sans',
-  display: 'swap',
-});
-
-const jetbrains = JetBrains_Mono({
-  subsets: ['latin'],
-  weight: ['400', '500', '600'],
-  variable: '--font-mono',
-  display: 'swap',
-});
+const cinzel = { variable: 'font-display-var' };
+const jakarta = { variable: 'font-sans-var' };
+const jetbrains = { variable: 'font-mono-var' };
 
 export const metadata: Metadata = {
   title: 'Ironhorn Pass — 3D High-Fantasy Tower Defense',

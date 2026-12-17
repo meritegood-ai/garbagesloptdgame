@@ -13,8 +13,74 @@ interface GeometryBuckets {
   slateRoof: THREE.BufferGeometry[];
   orcIron: THREE.BufferGeometry[];
   charredTimber: THREE.BufferGeometry[];
-  banner: THREE.BufferGeometry[];
   emberGlow: THREE.BufferGeometry[];
+}
+
+interface BrazierLightTrack {
+  light: THREE.PointLight;
+  baseIntensity: number;
+  baseX: number;
+  baseY: number;
+  baseZ: number;
+  phase: number;
+}
+
+interface FlameSiteSpec {
+  x: number;
+  y: number;
+  z: number;
+  scale: number;
+  isTorch: boolean;
+  phase: number;
+}
+
+interface FlameInstanceData {
+  baseX: number;
+  baseY: number;
+  baseZ: number;
+  baseScaleXZ: number;
+  baseScaleY: number;
+  phase: number;
+  speed: number;
+  tiltBiasX: number;
+  tiltBiasZ: number;
+}
+
+interface EmberSparkData {
+  originX: number;
+  originY: number;
+  originZ: number;
+  riseHeight: number;
+  speed: number;
+  phase: number;
+  radius: number;
+  baseScale: number;
+}
+
+interface AnimatedBannerSpec {
+  anchorX: number;
+  anchorY: number;
+  anchorZ: number;
+  width: number;
+  height: number;
+  normalX: number;
+  normalZ: number;
+  phase: number;
+  billowBias: number;
+  rippleAmp: number;
+}
+
+interface AnimatedBannerSlice {
+  startVertex: number;
+  cols: number;
+  rows: number;
+  normalX: number;
+  normalZ: number;
+  tangentX: number;
+  tangentZ: number;
+  phase: number;
+  billowBias: number;
+  rippleAmp: number;
 }
 
 interface RoadSample {
@@ -36,6 +102,7 @@ const _quat = new THREE.Quaternion();
 const _euler = new THREE.Euler();
 const _scale = new THREE.Vector3(1, 1, 1);
 const _mat = new THREE.Matrix4();
+const _color = new THREE.Color();
 
 function seededRand(seed: number): () => number {
   let s = seed >>> 0;
@@ -280,6 +347,24 @@ function pushGeo(
   bucket.push(normalizeForMerge(geo));
 }
 
+function localToWorldXZ(
+  originX: number,
+  originY: number,
+  originZ: number,
+  parentRotY: number,
+  lx: number,
+  ly: number,
+  lz: number,
+): [number, number, number] {
+  const cos = Math.cos(parentRotY);
+  const sin = Math.sin(parentRotY);
+  return [
+    originX + lx * cos + lz * sin,
+    originY + ly,
+    originZ - lx * sin + lz * cos,
+  ];
+}
+
 function pushLocalGeo(
   bucket: THREE.BufferGeometry[],
   geo: THREE.BufferGeometry,
@@ -294,11 +379,7 @@ function pushLocalGeo(
   ry = 0,
   rz = 0,
 ): void {
-  const cos = Math.cos(parentRotY);
-  const sin = Math.sin(parentRotY);
-  const wx = originX + lx * cos + lz * sin;
-  const wy = originY + ly;
-  const wz = originZ - lx * sin + lz * cos;
+  const [wx, wy, wz] = localToWorldXZ(originX, originY, originZ, parentRotY, lx, ly, lz);
 
   const localEuler = new THREE.Euler(rx, ry, rz, 'XYZ');
   const localQuat = new THREE.Quaternion().setFromEuler(localEuler);
@@ -829,7 +910,9 @@ function addRejoinRetainingWalls(
 function addGondorianEastGatehouse(
   buckets: GeometryBuckets,
   sampleHeight: (x: number, z: number) => number,
-  brazierLights: THREE.PointLight[],
+  brazierLights: BrazierLightTrack[],
+  flameSites: FlameSiteSpec[],
+  bannerSpecs: AnimatedBannerSpec[],
   arenaRoot: THREE.Group,
 ): void {
   const gx = 19.2;
@@ -945,27 +1028,18 @@ function addGondorianEastGatehouse(
       towerGround + 5.25,
       tz,
     );
-    pushGeo(
-      buckets.banner,
-      new THREE.BoxGeometry(0.06, 2.15, 0.78),
-      bannerX,
-      towerGround + 4.12,
-      tz,
-    );
-    pushGeo(
-      buckets.banner,
-      new THREE.BoxGeometry(0.06, 0.36, 0.26),
-      bannerX,
-      towerGround + 2.9,
-      tz - 0.24,
-    );
-    pushGeo(
-      buckets.banner,
-      new THREE.BoxGeometry(0.06, 0.36, 0.26),
-      bannerX,
-      towerGround + 2.9,
-      tz + 0.24,
-    );
+    bannerSpecs.push({
+      anchorX: bannerX,
+      anchorY: towerGround + 5.22,
+      anchorZ: tz,
+      width: 0.78,
+      height: 2.48,
+      normalX: -1,
+      normalZ: 0,
+      phase: zOff < 0 ? 0.45 : 2.25,
+      billowBias: 0.09,
+      rippleAmp: 0.11,
+    });
   }
 
   // Central gatehouse bridge & arched portal
@@ -1136,7 +1210,53 @@ function addGondorianEastGatehouse(
     light.position.set(bx, by + 1.72, bz);
     light.castShadow = false;
     arenaRoot.add(light);
-    brazierLights.push(light);
+    brazierLights.push({
+      light,
+      baseIntensity: 2.5,
+      baseX: bx,
+      baseY: by + 1.72,
+      baseZ: bz,
+      phase: zOff < 0 ? 0.3 : 2.4,
+    });
+    flameSites.push({
+      x: bx,
+      y: by + 1.42,
+      z: bz,
+      scale: 1.05,
+      isTorch: false,
+      phase: zOff < 0 ? 0.4 : 2.1,
+    });
+
+    // Iron wall sconce torches flanking the upper West archway piers
+    const torchAnchorZ = gz + (zOff < 0 ? -1 : 1) * 1.54;
+    const torchWallX = gx - 1.1;
+    const torchY = baseY + 2.86;
+    pushGeo(buckets.orcIron, new THREE.BoxGeometry(0.24, 0.08, 0.08), torchWallX - 0.1, torchY, torchAnchorZ);
+    pushGeo(
+      buckets.charredTimber,
+      new THREE.CylinderGeometry(0.045, 0.032, 0.42, 6),
+      torchWallX - 0.24,
+      torchY + 0.14,
+      torchAnchorZ,
+      0,
+      0,
+      0.36,
+    );
+    pushGeo(
+      buckets.emberGlow,
+      new THREE.DodecahedronGeometry(0.085, 0),
+      torchWallX - 0.31,
+      torchY + 0.32,
+      torchAnchorZ,
+    );
+    flameSites.push({
+      x: torchWallX - 0.31,
+      y: torchY + 0.35,
+      z: torchAnchorZ,
+      scale: 0.68,
+      isTorch: true,
+      phase: zOff < 0 ? 1.25 : 3.55,
+    });
   }
 }
 
@@ -1146,7 +1266,8 @@ function addOrcBreachGate(
   gx: number,
   gz: number,
   rotY: number,
-  brazierLights: THREE.PointLight[],
+  brazierLights: BrazierLightTrack[],
+  flameSites: FlameSiteSpec[],
   arenaRoot: THREE.Group,
 ): void {
   const baseY = sampleHeight(gx, gz);
@@ -1286,6 +1407,15 @@ function addOrcBreachGate(
       1.0,
       0.95,
     );
+    const [fx, fy, fz] = localToWorldXZ(gx, baseY, gz, rotY, side * 1.68, 1.04, 0.95);
+    flameSites.push({
+      x: fx,
+      y: fy,
+      z: fz,
+      scale: 0.96,
+      isTorch: false,
+      phase: side < 0 ? 1.55 : 4.25,
+    });
   }
 
   localPush(buckets.charredTimber, new THREE.BoxGeometry(5.1, 0.62, 0.72), 0, 3.8, 0.05);
@@ -1321,7 +1451,14 @@ function addOrcBreachGate(
   light.position.set(gx + 1.1, baseY + 1.85, gz);
   light.castShadow = false;
   arenaRoot.add(light);
-  brazierLights.push(light);
+  brazierLights.push({
+    light,
+    baseIntensity: 2.1,
+    baseX: gx + 1.1,
+    baseY: baseY + 1.85,
+    baseZ: gz,
+    phase: 3.1,
+  });
 }
 
 function isClearOfLevel4PlayArea(
@@ -1350,6 +1487,10 @@ function addIslandBastionRuinsWatchPillarsAndCrags(
   buckets: GeometryBuckets,
   levelCfg: LevelConfig,
   sampleHeight: (x: number, z: number) => number,
+  brazierLights: BrazierLightTrack[],
+  flameSites: FlameSiteSpec[],
+  bannerSpecs: AnimatedBannerSpec[],
+  arenaRoot: THREE.Group,
 ): void {
   const rand = seededRand(4093);
 
@@ -1373,6 +1514,50 @@ function addIslandBastionRuinsWatchPillarsAndCrags(
     }
     pushGeo(buckets.orcIron, new THREE.CylinderGeometry(0.32, 0.18, 0.28, 6), px, py + pillarH + 0.8, pz);
     pushGeo(buckets.emberGlow, new THREE.DodecahedronGeometry(0.2, 0), px, py + pillarH + 0.92, pz);
+    flameSites.push({
+      x: px,
+      y: py + pillarH + 0.96,
+      z: pz,
+      scale: 0.9,
+      isTorch: false,
+      phase: side < 0 ? 4.1 : 5.6,
+    });
+
+    // Rejoin gate watch-pillar war banner hanging on inner road-facing face
+    const inwardZ = -side;
+    const crossbarZ = pz + inwardZ * 0.78;
+    const crossbarY = py + (side === -1 ? 3.45 : 2.25);
+    const bannerW = side === -1 ? 0.66 : 0.58;
+    const bannerH = side === -1 ? 1.72 : 1.25;
+    pushGeo(
+      buckets.charredTimber,
+      new THREE.CylinderGeometry(0.04, 0.04, bannerW + 0.26, 6),
+      px,
+      crossbarY,
+      crossbarZ,
+      0,
+      0,
+      Math.PI * 0.5,
+    );
+    pushGeo(
+      buckets.orcIron,
+      new THREE.BoxGeometry(0.08, 0.08, 0.28),
+      px,
+      crossbarY,
+      crossbarZ - inwardZ * 0.14,
+    );
+    bannerSpecs.push({
+      anchorX: px,
+      anchorY: crossbarY - 0.02,
+      anchorZ: crossbarZ,
+      width: bannerW,
+      height: bannerH,
+      normalX: 0,
+      normalZ: inwardZ,
+      phase: side < 0 ? 1.35 : 3.8,
+      billowBias: 0.075,
+      rippleAmp: 0.09,
+    });
   }
 
   // 2. Central Split-Island Bastion & Watch-Pillar Ruins (kept <= 2.6m above terrain below BranchAerial)
@@ -1451,6 +1636,144 @@ function addIslandBastionRuinsWatchPillarsAndCrags(
       0,
       -0.1,
     );
+    const [cbx, cby, cbz] = localToWorldXZ(
+      islandBastionX,
+      baseY + 2.38,
+      islandBastionZ,
+      0.15,
+      0.1,
+      0,
+      -0.1,
+    );
+    flameSites.push({
+      x: cbx,
+      y: cby,
+      z: cbz,
+      scale: 0.92,
+      isTorch: false,
+      phase: 1.9,
+    });
+    const centralLight = new THREE.PointLight(0xff8b36, 1.45, 8.0, 2);
+    centralLight.position.set(cbx, cby + 0.32, cbz);
+    centralLight.castShadow = false;
+    arenaRoot.add(centralLight);
+    brazierLights.push({
+      light: centralLight,
+      baseIntensity: 1.45,
+      baseX: cbx,
+      baseY: cby + 0.32,
+      baseZ: cbz,
+      phase: 1.9,
+    });
+
+    // Flanking iron wall torches on the central bastion ruins (kept <= 2.4m above terrain)
+    for (const dir of [-1, 1] as const) {
+      const txLocal = dir === -1 ? -0.44 : 0.64;
+      const tzLocal = dir === -1 ? -1.25 : -0.1;
+      const tyLocal = dir === -1 ? 1.58 : 1.44;
+      pushLocalGeo(
+        buckets.orcIron,
+        new THREE.BoxGeometry(0.22, 0.08, 0.08),
+        islandBastionX,
+        baseY + tyLocal,
+        islandBastionZ,
+        0.15,
+        txLocal,
+        0,
+        tzLocal,
+      );
+      pushLocalGeo(
+        buckets.charredTimber,
+        new THREE.CylinderGeometry(0.042, 0.03, 0.4, 6),
+        islandBastionX,
+        baseY + tyLocal + 0.14,
+        islandBastionZ,
+        0.15,
+        txLocal + dir * 0.12,
+        0,
+        tzLocal,
+        0,
+        0,
+        -dir * 0.34,
+      );
+      pushLocalGeo(
+        buckets.emberGlow,
+        new THREE.DodecahedronGeometry(0.08, 0),
+        islandBastionX,
+        baseY + tyLocal + 0.31,
+        islandBastionZ,
+        0.15,
+        txLocal + dir * 0.18,
+        0,
+        tzLocal,
+      );
+      const [ftx, fty, ftz] = localToWorldXZ(
+        islandBastionX,
+        baseY + tyLocal + 0.34,
+        islandBastionZ,
+        0.15,
+        txLocal + dir * 0.18,
+        0,
+        tzLocal,
+      );
+      flameSites.push({
+        x: ftx,
+        y: fty,
+        z: ftz,
+        scale: 0.64,
+        isTorch: true,
+        phase: dir < 0 ? 2.75 : 4.95,
+      });
+    }
+
+    // Central bastion weathered war banner hanging from the South face of the watch-pillar stub
+    pushLocalGeo(
+      buckets.charredTimber,
+      new THREE.CylinderGeometry(0.038, 0.038, 0.78, 6),
+      islandBastionX,
+      baseY + 1.94,
+      islandBastionZ,
+      0.15,
+      0.1,
+      0,
+      0.54,
+      0,
+      0,
+      Math.PI * 0.5,
+    );
+    pushLocalGeo(
+      buckets.orcIron,
+      new THREE.BoxGeometry(0.08, 0.08, 0.24),
+      islandBastionX,
+      baseY + 1.94,
+      islandBastionZ,
+      0.15,
+      0.1,
+      0,
+      0.42,
+    );
+    const [bax, bay, baz] = localToWorldXZ(
+      islandBastionX,
+      baseY + 1.92,
+      islandBastionZ,
+      0.15,
+      0.1,
+      0,
+      0.54,
+    );
+    bannerSpecs.push({
+      anchorX: bax,
+      anchorY: bay,
+      anchorZ: baz,
+      width: 0.58,
+      height: 1.24,
+      normalX: Math.sin(0.15),
+      normalZ: Math.cos(0.15),
+      phase: 2.9,
+      billowBias: 0.075,
+      rippleAmp: 0.095,
+    });
+
     pushLocalGeo(
       buckets.charredTimber,
       new THREE.BoxGeometry(0.22, 1.95, 0.22),
@@ -1543,6 +1866,49 @@ function addIslandBastionRuinsWatchPillarsAndCrags(
       0.2,
       0.52,
     );
+
+    // Add a low tattered war banner on the eastern central-island ruin outpost (4.4, 0.0)
+    if (rx > 4.0 && rx < 5.0 && Math.abs(rz) < 0.5) {
+      const barY = baseY + 1.72 * sc;
+      pushLocalGeo(
+        buckets.charredTimber,
+        new THREE.CylinderGeometry(0.034, 0.034, 0.68, 6),
+        rx,
+        barY,
+        rz,
+        rotY,
+        0,
+        0,
+        -0.28 * sc,
+        0,
+        0,
+        Math.PI * 0.5,
+      );
+      pushLocalGeo(
+        buckets.orcIron,
+        new THREE.BoxGeometry(0.07, 0.07, 0.22),
+        rx,
+        barY,
+        rz,
+        rotY,
+        0,
+        0,
+        -0.42 * sc,
+      );
+      const [rbx, rby, rbz] = localToWorldXZ(rx, barY - 0.02, rz, rotY, 0, 0, -0.28 * sc);
+      bannerSpecs.push({
+        anchorX: rbx,
+        anchorY: rby,
+        anchorZ: rbz,
+        width: 0.5,
+        height: 1.06,
+        normalX: Math.sin(rotY),
+        normalZ: Math.cos(rotY),
+        phase: 4.7,
+        billowBias: 0.07,
+        rippleAmp: 0.085,
+      });
+    }
   }
 
   // 3. Sculpted Jagged Granite Crags framing the central island & valley flanks
@@ -1762,6 +2128,429 @@ function addSparseValleyConifers(
   arenaRoot.add(canopyInst);
 }
 
+interface AnimatedBannerSystem {
+  update: (t: number) => void;
+  dispose: () => void;
+}
+
+function buildAnimatedBannerSystem(
+  arenaRoot: THREE.Group,
+  specs: AnimatedBannerSpec[],
+): AnimatedBannerSystem | null {
+  if (specs.length === 0) return null;
+
+  const cols = 4;
+  const rows = 10;
+  const rowVerts = cols + 1;
+  const colVerts = rows + 1;
+  const vertsPerBanner = rowVerts * colVerts;
+  const totalVerts = specs.length * vertsPerBanner;
+
+  const positions = new Float32Array(totalVerts * 3);
+  const normals = new Float32Array(totalVerts * 3);
+  const colors = new Float32Array(totalVerts * 3);
+  const uvs = new Float32Array(totalVerts * 2);
+  const restPos = new Float32Array(totalVerts * 3);
+  const hangT = new Float32Array(totalVerts);
+  const edgeU = new Float32Array(totalVerts);
+  const indices: number[] = [];
+  const slices: AnimatedBannerSlice[] = [];
+
+  for (let b = 0; b < specs.length; b++) {
+    const spec = specs[b];
+    const nLen = Math.hypot(spec.normalX, spec.normalZ) || 1;
+    const nx = spec.normalX / nLen;
+    const nz = spec.normalZ / nLen;
+    const tx = nz;
+    const tz = -nx;
+    const startVertex = b * vertsPerBanner;
+
+    slices.push({
+      startVertex,
+      cols,
+      rows,
+      normalX: nx,
+      normalZ: nz,
+      tangentX: tx,
+      tangentZ: tz,
+      phase: spec.phase,
+      billowBias: spec.billowBias,
+      rippleAmp: spec.rippleAmp,
+    });
+
+    for (let r = 0; r < colVerts; r++) {
+      const vNorm = r / rows;
+      for (let c = 0; c < rowVerts; c++) {
+        const uFrac = c / cols;
+        const uNorm = uFrac * 2 - 1;
+        const idx = startVertex + r * rowVerts + c;
+
+        // Swallowtail notch: outer hems extend full height, center notches upward
+        const tailFactor = 0.84 + 0.16 * Math.abs(uNorm);
+        const localT = uNorm * spec.width * 0.5;
+        const localY = -vNorm * spec.height * tailFactor;
+
+        const rx = spec.anchorX + tx * localT;
+        const ry = spec.anchorY + localY;
+        const rz = spec.anchorZ + tz * localT;
+
+        restPos[idx * 3] = rx;
+        restPos[idx * 3 + 1] = ry;
+        restPos[idx * 3 + 2] = rz;
+
+        positions[idx * 3] = rx;
+        positions[idx * 3 + 1] = ry;
+        positions[idx * 3 + 2] = rz;
+
+        normals[idx * 3] = nx;
+        normals[idx * 3 + 1] = 0;
+        normals[idx * 3 + 2] = nz;
+
+        // Subtle weathered patina toward lower hem + silver-slate side trim
+        const hemShade = 1.0 - 0.24 * vNorm;
+        const trimBoost = Math.abs(uNorm) > 0.9 ? 1.12 : 1.0;
+        const shade = hemShade * trimBoost;
+        colors[idx * 3] = shade;
+        colors[idx * 3 + 1] = shade;
+        colors[idx * 3 + 2] = shade;
+
+        uvs[idx * 2] = uFrac;
+        uvs[idx * 2 + 1] = 1 - vNorm;
+        hangT[idx] = vNorm;
+        edgeU[idx] = uNorm;
+      }
+    }
+
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const a = startVertex + r * rowVerts + c;
+        const bIdx = a + 1;
+        const d = a + rowVerts;
+        const e = d + 1;
+        indices.push(a, d, bIdx, bIdx, d, e);
+      }
+    }
+  }
+
+  const geometry = new THREE.BufferGeometry();
+  const posAttr = new THREE.BufferAttribute(positions, 3);
+  posAttr.setUsage(THREE.DynamicDrawUsage);
+  const normAttr = new THREE.BufferAttribute(normals, 3);
+  normAttr.setUsage(THREE.DynamicDrawUsage);
+
+  geometry.setAttribute('position', posAttr);
+  geometry.setAttribute('normal', normAttr);
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geometry.setIndex(indices);
+
+  const material = new THREE.MeshStandardMaterial({
+    color: 0x263547,
+    roughness: 0.9,
+    metalness: 0.04,
+    side: THREE.DoubleSide,
+    vertexColors: true,
+  });
+
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  mesh.frustumCulled = false;
+  arenaRoot.add(mesh);
+
+  const posArr = posAttr.array as Float32Array;
+  const normArr = normAttr.array as Float32Array;
+
+  const update = (t: number) => {
+    for (let s = 0; s < slices.length; s++) {
+      const slice = slices[s];
+      const sRowVerts = slice.cols + 1;
+      const sColVerts = slice.rows + 1;
+      const gust =
+        0.72 +
+        0.28 * Math.sin(t * 0.92 + slice.phase * 0.6) +
+        0.14 * Math.cos(t * 1.85 - slice.phase);
+
+      for (let r = 0; r < sColVerts; r++) {
+        for (let c = 0; c < sRowVerts; c++) {
+          const idx = slice.startVertex + r * sRowVerts + c;
+          const vNorm = hangT[idx];
+          const rx = restPos[idx * 3];
+          const ry = restPos[idx * 3 + 1];
+          const rz = restPos[idx * 3 + 2];
+
+          if (vNorm === 0) {
+            posArr[idx * 3] = rx;
+            posArr[idx * 3 + 1] = ry;
+            posArr[idx * 3 + 2] = rz;
+          } else {
+            const uNorm = edgeU[idx];
+            const pinWeight = vNorm * (0.45 + 0.55 * vNorm);
+            const wave1 = Math.sin(t * 3.7 - vNorm * 4.5 + uNorm * 0.85 + slice.phase);
+            const wave2 =
+              Math.sin(t * 6.8 - vNorm * 7.8 - uNorm * 1.5 + slice.phase * 1.7) * 0.42;
+            const outDisp =
+              (slice.billowBias * gust + (wave1 + wave2) * slice.rippleAmp * gust) * pinWeight;
+            const latSway =
+              Math.sin(t * 2.4 - vNorm * 2.6 + slice.phase * 0.9) *
+              (slice.rippleAmp * 0.45) *
+              vNorm;
+            const liftY = (outDisp < 0 ? -outDisp : outDisp) * 0.12;
+
+            posArr[idx * 3] = rx + slice.normalX * outDisp + slice.tangentX * latSway;
+            posArr[idx * 3 + 1] = ry + liftY;
+            posArr[idx * 3 + 2] = rz + slice.normalZ * outDisp + slice.tangentZ * latSway;
+          }
+        }
+      }
+
+      for (let r = 0; r < sColVerts; r++) {
+        const rU = r > 0 ? r - 1 : 0;
+        const rD = r < slice.rows ? r + 1 : slice.rows;
+        for (let c = 0; c < sRowVerts; c++) {
+          const cL = c > 0 ? c - 1 : 0;
+          const cR = c < slice.cols ? c + 1 : slice.cols;
+
+          const idxL = (slice.startVertex + r * sRowVerts + cL) * 3;
+          const idxR = (slice.startVertex + r * sRowVerts + cR) * 3;
+          const idxU = (slice.startVertex + rU * sRowVerts + c) * 3;
+          const idxD = (slice.startVertex + rD * sRowVerts + c) * 3;
+
+          const duX = posArr[idxR] - posArr[idxL];
+          const duY = posArr[idxR + 1] - posArr[idxL + 1];
+          const duZ = posArr[idxR + 2] - posArr[idxL + 2];
+
+          const dvX = posArr[idxU] - posArr[idxD];
+          const dvY = posArr[idxU + 1] - posArr[idxD + 1];
+          const dvZ = posArr[idxU + 2] - posArr[idxD + 2];
+
+          const nx = duY * dvZ - duZ * dvY;
+          const ny = duZ * dvX - duX * dvZ;
+          const nz = duX * dvY - duY * dvX;
+          const len = Math.hypot(nx, ny, nz) || 1;
+
+          const outIdx = (slice.startVertex + r * sRowVerts + c) * 3;
+          normArr[outIdx] = nx / len;
+          normArr[outIdx + 1] = ny / len;
+          normArr[outIdx + 2] = nz / len;
+        }
+      }
+    }
+
+    posAttr.needsUpdate = true;
+    normAttr.needsUpdate = true;
+  };
+
+  const dispose = () => {
+    geometry.dispose();
+    material.dispose();
+    slices.length = 0;
+  };
+
+  return { update, dispose };
+}
+
+interface AnimatedFireSystem {
+  update: (t: number) => void;
+  dispose: () => void;
+}
+
+function buildAnimatedFireSystem(
+  arenaRoot: THREE.Group,
+  sites: FlameSiteSpec[],
+): AnimatedFireSystem | null {
+  if (sites.length === 0) return null;
+
+  const flames: FlameInstanceData[] = [];
+  const sparks: EmberSparkData[] = [];
+  const flameColors: number[] = [];
+
+  for (let i = 0; i < sites.length; i++) {
+    const s = sites[i];
+    if (s.isTorch) {
+      flames.push({
+        baseX: s.x,
+        baseY: s.y,
+        baseZ: s.z,
+        baseScaleXZ: 0.78 * s.scale,
+        baseScaleY: 0.96 * s.scale,
+        phase: s.phase,
+        speed: 9.2,
+        tiltBiasX: -0.06,
+        tiltBiasZ: 0.02,
+      });
+      flameColors.push(0xffcf5c);
+
+      flames.push({
+        baseX: s.x - 0.03 * s.scale,
+        baseY: s.y + 0.03 * s.scale,
+        baseZ: s.z + 0.02 * s.scale,
+        baseScaleXZ: 0.62 * s.scale,
+        baseScaleY: 0.76 * s.scale,
+        phase: s.phase + 1.9,
+        speed: 11.4,
+        tiltBiasX: -0.1,
+        tiltBiasZ: -0.03,
+      });
+      flameColors.push(0xff7824);
+
+      for (let k = 0; k < 2; k++) {
+        sparks.push({
+          originX: s.x,
+          originY: s.y + 0.14 * s.scale,
+          originZ: s.z,
+          riseHeight: 0.78 * s.scale,
+          speed: 0.65 + k * 0.19,
+          phase: (s.phase * 0.37 + k * 0.47) % 1,
+          radius: 0.14 * s.scale,
+          baseScale: 0.8 * s.scale,
+        });
+      }
+    } else {
+      // Central tall hearth-gold flame core
+      flames.push({
+        baseX: s.x,
+        baseY: s.y,
+        baseZ: s.z,
+        baseScaleXZ: 1.05 * s.scale,
+        baseScaleY: 1.24 * s.scale,
+        phase: s.phase,
+        speed: 7.9,
+        tiltBiasX: -0.05,
+        tiltBiasZ: 0.01,
+      });
+      flameColors.push(0xffcf5c);
+
+      // Two flanking ember-orange flame tongues
+      flames.push({
+        baseX: s.x - 0.075 * s.scale,
+        baseY: s.y - 0.02 * s.scale,
+        baseZ: s.z + 0.055 * s.scale,
+        baseScaleXZ: 0.82 * s.scale,
+        baseScaleY: 0.94 * s.scale,
+        phase: s.phase + 1.5,
+        speed: 9.8,
+        tiltBiasX: -0.09,
+        tiltBiasZ: 0.05,
+      });
+      flameColors.push(0xff7820);
+
+      flames.push({
+        baseX: s.x + 0.065 * s.scale,
+        baseY: s.y - 0.02 * s.scale,
+        baseZ: s.z - 0.06 * s.scale,
+        baseScaleXZ: 0.78 * s.scale,
+        baseScaleY: 0.88 * s.scale,
+        phase: s.phase + 3.1,
+        speed: 10.6,
+        tiltBiasX: -0.03,
+        tiltBiasZ: -0.05,
+      });
+      flameColors.push(0xff6218);
+
+      for (let k = 0; k < 3; k++) {
+        sparks.push({
+          originX: s.x,
+          originY: s.y + 0.16 * s.scale,
+          originZ: s.z,
+          riseHeight: 1.08 * s.scale,
+          speed: 0.52 + k * 0.16,
+          phase: (s.phase * 0.29 + k * 0.33) % 1,
+          radius: 0.22 * s.scale,
+          baseScale: 0.95 * s.scale,
+        });
+      }
+    }
+  }
+
+  const flameGeo = new THREE.ConeGeometry(0.115, 0.48, 5, 1);
+  flameGeo.translate(0, 0.22, 0);
+  const flameMat = new THREE.MeshBasicMaterial({
+    color: 0xffffff,
+    transparent: true,
+    opacity: 0.86,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+
+  const flameInst = new THREE.InstancedMesh(flameGeo, flameMat, flames.length);
+  flameInst.castShadow = false;
+  flameInst.receiveShadow = false;
+  flameInst.frustumCulled = false;
+  for (let i = 0; i < flames.length; i++) {
+    flameInst.setColorAt(i, _color.setHex(flameColors[i]));
+  }
+  if (flameInst.instanceColor) flameInst.instanceColor.needsUpdate = true;
+  arenaRoot.add(flameInst);
+
+  const sparkGeo = new THREE.OctahedronGeometry(0.032, 0);
+  const sparkMat = new THREE.MeshBasicMaterial({
+    color: 0xffb347,
+    transparent: true,
+    opacity: 0.9,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+
+  const sparkInst = new THREE.InstancedMesh(sparkGeo, sparkMat, sparks.length);
+  sparkInst.castShadow = false;
+  sparkInst.receiveShadow = false;
+  sparkInst.frustumCulled = false;
+  arenaRoot.add(sparkInst);
+
+  const update = (t: number) => {
+    for (let i = 0; i < flames.length; i++) {
+      const f = flames[i];
+      const hPulse =
+        0.78 +
+        0.3 * Math.sin(t * f.speed + f.phase) +
+        0.14 * Math.cos(t * (f.speed * 2.13) + f.phase * 1.4);
+      const wPulse = 0.86 + 0.17 * Math.cos(t * (f.speed * 1.37) + f.phase * 0.8);
+      const tiltX = f.tiltBiasX + 0.14 * Math.sin(t * 4.9 + f.phase) + 0.08 * Math.sin(t * 1.7);
+      const tiltZ =
+        f.tiltBiasZ + 0.14 * Math.cos(t * 5.3 + f.phase * 1.2) + 0.06 * Math.cos(t * 1.4);
+
+      _pos.set(f.baseX, f.baseY, f.baseZ);
+      _euler.set(tiltZ, f.phase + t * 0.75, -tiltX, 'XYZ');
+      _quat.setFromEuler(_euler);
+      _scale.set(f.baseScaleXZ * wPulse, f.baseScaleY * hPulse, f.baseScaleXZ * wPulse);
+      _mat.compose(_pos, _quat, _scale);
+      flameInst.setMatrixAt(i, _mat);
+    }
+    flameInst.instanceMatrix.needsUpdate = true;
+
+    _quat.identity();
+    for (let i = 0; i < sparks.length; i++) {
+      const s = sparks[i];
+      const raw = t * s.speed + s.phase;
+      const frac = raw - Math.floor(raw);
+      const arc = Math.sin(frac * Math.PI);
+      const swirl = frac * 6.2831853 + s.phase * 6.2831853;
+
+      _pos.set(
+        s.originX + Math.cos(swirl) * s.radius * frac - 0.16 * frac,
+        s.originY + frac * s.riseHeight,
+        s.originZ + Math.sin(swirl) * s.radius * frac,
+      );
+      _scale.setScalar(s.baseScale * arc);
+      _mat.compose(_pos, _quat, _scale);
+      sparkInst.setMatrixAt(i, _mat);
+    }
+    sparkInst.instanceMatrix.needsUpdate = true;
+  };
+
+  const dispose = () => {
+    flameGeo.dispose();
+    flameMat.dispose();
+    sparkGeo.dispose();
+    sparkMat.dispose();
+    flames.length = 0;
+    sparks.length = 0;
+  };
+
+  return { update, dispose };
+}
+
 /**
  * Builds the complete Level 4 (Twin-Branch Rejoin) Tolkien-inspired environment:
  * - Continuous 96x96 valley & central split-island terrain (`pbr.valleyGrass`)
@@ -1771,7 +2560,9 @@ function addSparseValleyConifers(
  * - Austere Gondorian East Gatehouse, jagged Orc breach gate at (-21.5, 0, 0),
  *   central island bastion & watch-pillar ruins, granite crags, tapered pad plinths
  *   (<= 1.08 radius), and sparse instanced conifers
- * - Merged per PBR material (~12 draw calls total)
+ * - Grounded Tolkien environmental animations (`updateLevelEnv`, `disposeLevelEnv`) for
+ *   flickering bastion torches/braziers and wind-rippled war banners on the central ruins
+ *   and rejoin gate (~14 draw calls total)
  */
 export function buildLevel4TwinBranchRejoin(
   arenaRoot: THREE.Group,
@@ -1972,10 +2763,11 @@ export function buildLevel4TwinBranchRejoin(
     slateRoof: [],
     orcIron: [],
     charredTimber: [],
-    banner: [],
     emberGlow: [],
   };
-  const brazierLights: THREE.PointLight[] = [];
+  const brazierLights: BrazierLightTrack[] = [];
+  const flameSites: FlameSiteSpec[] = [];
+  const bannerSpecs: AnimatedBannerSpec[] = [];
 
   for (let i = 0; i < levelCfg.pads.length; i++) {
     const pad = levelCfg.pads[i];
@@ -1984,15 +2776,18 @@ export function buildLevel4TwinBranchRejoin(
   }
 
   addRejoinRetainingWalls(buckets, levelCfg);
-  addGondorianEastGatehouse(buckets, sampleHeight, brazierLights, arenaRoot);
-  addOrcBreachGate(buckets, sampleHeight, -21.5, 0.0, Math.PI * 0.5, brazierLights, arenaRoot);
-  addIslandBastionRuinsWatchPillarsAndCrags(buckets, levelCfg, sampleHeight);
+  addGondorianEastGatehouse(buckets, sampleHeight, brazierLights, flameSites, bannerSpecs, arenaRoot);
+  addOrcBreachGate(buckets, sampleHeight, -21.5, 0.0, Math.PI * 0.5, brazierLights, flameSites, arenaRoot);
+  addIslandBastionRuinsWatchPillarsAndCrags(
+    buckets,
+    levelCfg,
+    sampleHeight,
+    brazierLights,
+    flameSites,
+    bannerSpecs,
+    arenaRoot,
+  );
 
-  const bannerMat = new THREE.MeshStandardMaterial({
-    color: 0x263547,
-    roughness: 0.9,
-    metalness: 0.04,
-  });
   const emberMat = new THREE.MeshStandardMaterial({
     color: 0xffb347,
     emissive: 0xea580c,
@@ -2006,9 +2801,57 @@ export function buildLevel4TwinBranchRejoin(
   flushMergedBucket(arenaRoot, buckets.slateRoof, pbr.slateRoof, true, true);
   flushMergedBucket(arenaRoot, buckets.orcIron, pbr.orcIron, true, true);
   flushMergedBucket(arenaRoot, buckets.charredTimber, pbr.charredTimber, true, true);
-  flushMergedBucket(arenaRoot, buckets.banner, bannerMat, true, true);
   flushMergedBucket(arenaRoot, buckets.emberGlow, emberMat, false, false);
+
+  const bannerSystem = buildAnimatedBannerSystem(arenaRoot, bannerSpecs);
+  const fireSystem = buildAnimatedFireSystem(arenaRoot, flameSites);
 
   // 4. Sparse instanced gnarled conifers clear of lanes and pads (2 draw calls)
   addSparseValleyConifers(arenaRoot, levelCfg, pbr, sampleHeight);
+
+  // 5. Environmental animation loop & clean disposal hooks (zero per-frame heap allocations)
+  let animTime = 0;
+  let disposed = false;
+
+  const updateLevelEnv = (dt: number, elapsed: number) => {
+    if (disposed) return;
+    const safeDt = Number.isFinite(dt) && dt > 0 ? (dt > 0.1 ? 0.1 : dt) : 0;
+    animTime += safeDt;
+    const t = Number.isFinite(elapsed) && elapsed > 0 ? elapsed : animTime;
+
+    emberMat.emissiveIntensity =
+      1.38 + 0.28 * Math.sin(t * 6.2) + 0.14 * Math.sin(t * 14.9);
+
+    for (let i = 0; i < brazierLights.length; i++) {
+      const track = brazierLights[i];
+      const f1 = Math.sin(t * 7.8 + track.phase);
+      const f2 = Math.sin(t * 16.3 + track.phase * 1.73);
+      const f3 = Math.cos(t * 27.1 + track.phase * 0.61);
+      const flicker = 1.0 + 0.16 * f1 + 0.09 * f2 + 0.05 * f3;
+      track.light.intensity = track.baseIntensity * flicker;
+      track.light.position.set(
+        track.baseX + f2 * 0.03,
+        track.baseY + f1 * 0.04,
+        track.baseZ + f3 * 0.03,
+      );
+    }
+
+    fireSystem?.update(t);
+    bannerSystem?.update(t);
+  };
+
+  const disposeLevelEnv = () => {
+    if (disposed) return;
+    disposed = true;
+    bannerSystem?.dispose();
+    fireSystem?.dispose();
+    emberMat.dispose();
+    brazierLights.length = 0;
+    flameSites.length = 0;
+    bannerSpecs.length = 0;
+  };
+
+  arenaRoot.userData.updateLevelEnv = updateLevelEnv;
+  arenaRoot.userData.disposeLevelEnv = disposeLevelEnv;
+  updateLevelEnv(0, 0);
 }

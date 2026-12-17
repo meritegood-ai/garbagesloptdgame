@@ -1555,6 +1555,7 @@ export class IronhornGameEngine {
     // Dispose old arena geometry/materials cleanly (preserving shared cached PBR assets)
     if (this.arena?.arenaRoot) {
       this.scene.remove(this.arena.arenaRoot);
+      this.arena.arenaRoot.userData?.disposeLevelEnv?.();
       this.disposeOwnedObjectTree(this.arena.arenaRoot);
     }
 
@@ -2763,6 +2764,8 @@ export class IronhornGameEngine {
         if (tower.recoil < 0.002) tower.recoil = 0;
       }
     });
+
+    this.arena?.arenaRoot?.userData?.updateLevelEnv?.(dt, performance.now() * 0.001);
 
     // Animate Pre-Wave Flow Arrows along lanes used in the upcoming wave
     const showArrows = this.phase === GamePhase.Planning;
@@ -4230,6 +4233,7 @@ export class IronhornGameEngine {
       }
     });
     if (this.arena?.arenaRoot) {
+      this.arena.arenaRoot.userData?.disposeLevelEnv?.();
       this.disposeOwnedObjectTree(this.arena.arenaRoot);
     }
 

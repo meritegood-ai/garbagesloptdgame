@@ -10,7 +10,24 @@ interface GeometryBuckets {
   charredTimber: THREE.BufferGeometry[];
   banner: THREE.BufferGeometry[];
   windowGlow: THREE.BufferGeometry[];
-  emberGlow: THREE.BufferGeometry[];
+}
+
+interface BannerGeoRecord {
+  topY: number;
+  phase: number;
+  vertCount: number;
+}
+
+interface BrazierEmberSpec {
+  x: number;
+  y: number;
+  z: number;
+  scale: number;
+  phase: number;
+  light?: THREE.PointLight;
+  lightBaseX: number;
+  lightBaseY: number;
+  lightBaseZ: number;
 }
 
 const _pos = new THREE.Vector3();
@@ -18,6 +35,9 @@ const _quat = new THREE.Quaternion();
 const _euler = new THREE.Euler();
 const _scale = new THREE.Vector3(1, 1, 1);
 const _mat = new THREE.Matrix4();
+const _tmpColor = new THREE.Color();
+const _emberDeepColor = new THREE.Color(0xff7420);
+const _emberBrightColor = new THREE.Color(0xffb24c);
 
 function normalizeForMerge(geo: THREE.BufferGeometry): THREE.BufferGeometry {
   let g = geo;
@@ -138,10 +158,25 @@ function createGablePrismGeometry(width: number, height: number, depth: number):
   return geo;
 }
 
+function createEmberClusterGeometry(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  pushGeo(parts, new THREE.DodecahedronGeometry(0.28, 0), 0, 0, 0);
+  pushGeo(parts, new THREE.ConeGeometry(0.15, 0.36, 5), 0, 0.21, 0);
+  pushGeo(parts, new THREE.ConeGeometry(0.085, 0.23, 4), 0.09, 0.14, 0.06, 0.18, 0, -0.15);
+  pushGeo(parts, new THREE.ConeGeometry(0.075, 0.2, 4), -0.08, 0.13, -0.07, -0.15, 0, 0.18);
+  const merged = mergeGeometries(parts, false);
+  for (const p of parts) {
+    p.dispose();
+  }
+  return merged ?? new THREE.DodecahedronGeometry(0.28, 0);
+}
+
 function addGondorianGatehouse(
   buckets: GeometryBuckets,
   sampleHeight: (x: number, z: number) => number,
   brazierLights: THREE.PointLight[],
+  brazierSpecs: BrazierEmberSpec[],
+  bannerRecords: BannerGeoRecord[],
   arenaRoot: THREE.Group,
 ): void {
   const gx = 18.6;
@@ -151,7 +186,8 @@ function addGondorianGatehouse(
 
   // Twin buttressed octagonal watchtowers flanking the archway
   const towerZOffsets = [-2.9, 2.9];
-  for (const zOff of towerZOffsets) {
+  for (let towerIdx = 0; towerIdx < towerZOffsets.length; towerIdx++) {
+    const zOff = towerZOffsets[towerIdx];
     const tx = gx + 0.25;
     const tz = gz + zOff;
     const towerGround = Math.min(baseY, sampleHeight(tx, tz));
@@ -268,27 +304,36 @@ function addGondorianGatehouse(
       towerGround + 5.25,
       tz,
     );
-    pushGeo(
-      buckets.banner,
-      new THREE.BoxGeometry(0.06, 2.15, 0.78),
+    const bannerTopY = towerGround + 5.195;
+    const bannerPhase = towerIdx * 1.85;
+    const pushBannerPiece = (geo: THREE.BufferGeometry, x: number, y: number, z: number) => {
+      pushGeo(buckets.banner, geo, x, y, z);
+      const added = buckets.banner[buckets.banner.length - 1];
+      bannerRecords.push({
+        topY: bannerTopY,
+        phase: bannerPhase,
+        vertCount: added.getAttribute('position').count,
+      });
+    };
+
+    pushBannerPiece(
+      new THREE.BoxGeometry(0.05, 2.15, 0.78, 1, 8, 2),
       bannerX,
       towerGround + 4.12,
       tz,
     );
     // Subtle lower banner border trim (split swallowtail silhouette)
-    pushGeo(
-      buckets.banner,
-      new THREE.BoxGeometry(0.06, 0.36, 0.26),
+    pushBannerPiece(
+      new THREE.BoxGeometry(0.05, 0.38, 0.26, 1, 3, 2),
       bannerX,
-      towerGround + 2.9,
-      tz - 0.24,
+      towerGround + 2.88,
+      tz - 0.25,
     );
-    pushGeo(
-      buckets.banner,
-      new THREE.BoxGeometry(0.06, 0.36, 0.26),
+    pushBannerPiece(
+      new THREE.BoxGeometry(0.05, 0.38, 0.26, 1, 3, 2),
       bannerX,
-      towerGround + 2.9,
-      tz + 0.24,
+      towerGround + 2.88,
+      tz + 0.25,
     );
   }
 
@@ -483,7 +528,9 @@ function addGondorianGatehouse(
   }
 
   // Warm flickering stone braziers flanking the archway
-  for (const zOff of [-1.85, 1.85]) {
+  const gateBrazierOffsets = [-1.85, 1.85];
+  for (let bIdx = 0; bIdx < gateBrazierOffsets.length; bIdx++) {
+    const zOff = gateBrazierOffsets[bIdx];
     const bx = gx - 1.45;
     const bz = gz + zOff;
     const by = sampleHeight(bx, bz);
@@ -511,26 +558,31 @@ function addGondorianGatehouse(
       by + 1.24,
       bz,
     );
-    // Glowing ember bed
-    pushGeo(
-      buckets.emberGlow,
-      new THREE.DodecahedronGeometry(0.28, 0),
-      bx,
-      by + 1.38,
-      bz,
-    );
 
     const light = new THREE.PointLight(0xff9642, 2.6, 11, 2);
     light.position.set(bx, by + 1.72, bz);
     light.castShadow = false;
     arenaRoot.add(light);
     brazierLights.push(light);
+
+    brazierSpecs.push({
+      x: bx,
+      y: by + 1.38,
+      z: bz,
+      scale: 1.0,
+      phase: bIdx * 2.15,
+      light,
+      lightBaseX: bx,
+      lightBaseY: by + 1.72,
+      lightBaseZ: bz,
+    });
   }
 }
 
 function addOrcBreachGate(
   buckets: GeometryBuckets,
   sampleHeight: (x: number, z: number) => number,
+  brazierSpecs: BrazierEmberSpec[],
   gx: number,
   gz: number,
   rotY: number,
@@ -674,13 +726,20 @@ function addOrcBreachGate(
       0.85,
       0.95,
     );
-    localPush(
-      buckets.emberGlow,
-      new THREE.DodecahedronGeometry(0.26, 0),
-      side * 1.72,
-      1.02,
-      0.95,
-    );
+    const cos = Math.cos(rotY);
+    const sin = Math.sin(rotY);
+    const lx = side * 1.72;
+    const lz = 0.95;
+    brazierSpecs.push({
+      x: gx + lx * cos + lz * sin,
+      y: baseY + 1.02,
+      z: gz - lx * sin + lz * cos,
+      scale: 0.93,
+      phase: brazierSpecs.length * 1.73 + 0.65,
+      lightBaseX: 0,
+      lightBaseY: 0,
+      lightBaseZ: 0,
+    });
   }
 
   // Heavy rough-hewn timber crossbeams spanning the breach opening
@@ -1008,19 +1067,22 @@ function flushMergedBucket(
   material: THREE.Material,
   castShadow: boolean,
   receiveShadow: boolean,
-): void {
-  if (geos.length === 0) return;
+  ownedGeometries: THREE.BufferGeometry[],
+): THREE.Mesh | null {
+  if (geos.length === 0) return null;
   const merged = mergeGeometries(geos, false);
   for (const g of geos) {
     g.dispose();
   }
   geos.length = 0;
-  if (!merged) return;
+  if (!merged) return null;
 
+  ownedGeometries.push(merged);
   const mesh = new THREE.Mesh(merged, material);
   mesh.castShadow = castShadow;
   mesh.receiveShadow = receiveShadow;
   arenaRoot.add(mesh);
+  return mesh;
 }
 
 export function buildLevel1Landmarks(
@@ -1036,16 +1098,19 @@ export function buildLevel1Landmarks(
     charredTimber: [],
     banner: [],
     windowGlow: [],
-    emberGlow: [],
   };
   const brazierLights: THREE.PointLight[] = [];
+  const brazierSpecs: BrazierEmberSpec[] = [];
+  const bannerRecords: BannerGeoRecord[] = [];
+  const ownedGeometries: THREE.BufferGeometry[] = [];
+  const ownedMaterials: THREE.Material[] = [];
 
   // 1. Right Gondorian Gatehouse / Keep (18.6, 0, 1.0)
-  addGondorianGatehouse(buckets, sampleHeight, brazierLights, arenaRoot);
+  addGondorianGatehouse(buckets, sampleHeight, brazierLights, brazierSpecs, bannerRecords, arenaRoot);
 
   // 2. Left West Ravine Gate (-19.2, 0, -3.0) & Top North Gate (4.2, 0, -14.2)
-  addOrcBreachGate(buckets, sampleHeight, -19.2, -3.0, Math.PI * 0.5);
-  addOrcBreachGate(buckets, sampleHeight, 4.2, -14.2, 0);
+  addOrcBreachGate(buckets, sampleHeight, brazierSpecs, -19.2, -3.0, Math.PI * 0.5);
+  addOrcBreachGate(buckets, sampleHeight, brazierSpecs, 4.2, -14.2, 0);
 
   // 3. 3 Valley Cottages & Timber Bridge
   const cottageSites: Array<[number, number, number]> = [
@@ -1081,15 +1146,176 @@ export function buildLevel1Landmarks(
     roughness: 0.35,
     metalness: 0.05,
   });
+  ownedMaterials.push(bannerMat, windowMat, emberMat);
 
-  flushMergedBucket(arenaRoot, buckets.ashlar, pbr.ashlar, true, true);
-  flushMergedBucket(arenaRoot, buckets.granite, pbr.granite, true, true);
-  flushMergedBucket(arenaRoot, buckets.slateRoof, pbr.slateRoof, true, true);
-  flushMergedBucket(arenaRoot, buckets.orcIron, pbr.orcIron, true, true);
-  flushMergedBucket(arenaRoot, buckets.charredTimber, pbr.charredTimber, true, true);
-  flushMergedBucket(arenaRoot, buckets.banner, bannerMat, true, true);
-  flushMergedBucket(arenaRoot, buckets.windowGlow, windowMat, false, false);
-  flushMergedBucket(arenaRoot, buckets.emberGlow, emberMat, false, false);
+  flushMergedBucket(arenaRoot, buckets.ashlar, pbr.ashlar, true, true, ownedGeometries);
+  flushMergedBucket(arenaRoot, buckets.granite, pbr.granite, true, true, ownedGeometries);
+  flushMergedBucket(arenaRoot, buckets.slateRoof, pbr.slateRoof, true, true, ownedGeometries);
+  flushMergedBucket(arenaRoot, buckets.orcIron, pbr.orcIron, true, true, ownedGeometries);
+  flushMergedBucket(arenaRoot, buckets.charredTimber, pbr.charredTimber, true, true, ownedGeometries);
+  flushMergedBucket(arenaRoot, buckets.windowGlow, windowMat, false, false, ownedGeometries);
+
+  // Subdivided gatehouse banners merged into 1 mesh for zero-alloc wind cloth sway
+  const bannerMesh = flushMergedBucket(
+    arenaRoot,
+    buckets.banner,
+    bannerMat,
+    true,
+    true,
+    ownedGeometries,
+  );
+  let bannerPosAttr: THREE.BufferAttribute | null = null;
+  let bannerRestPos: Float32Array | null = null;
+  let bannerWeight: Float32Array | null = null;
+  let bannerPhase: Float32Array | null = null;
+  if (bannerMesh) {
+    bannerPosAttr = bannerMesh.geometry.getAttribute('position') as THREE.BufferAttribute;
+    bannerPosAttr.setUsage(THREE.DynamicDrawUsage);
+    const vertCount = bannerPosAttr.count;
+    bannerRestPos = new Float32Array(bannerPosAttr.array as Float32Array);
+    bannerWeight = new Float32Array(vertCount);
+    bannerPhase = new Float32Array(vertCount);
+
+    let cursor = 0;
+    for (let r = 0; r < bannerRecords.length; r++) {
+      const rec = bannerRecords[r];
+      const end = Math.min(vertCount, cursor + rec.vertCount);
+      for (let v = cursor; v < end; v++) {
+        const ry = bannerRestPos[v * 3 + 1];
+        const t = Math.max(0, Math.min(1, (rec.topY - ry) / 2.505));
+        bannerWeight[v] = t * Math.sqrt(t);
+        bannerPhase[v] = rec.phase;
+      }
+      cursor = end;
+    }
+  }
+
+  // Instanced brazier ember-flame clusters (1 draw call for all 6 braziers)
+  let emberInstancedMesh: THREE.InstancedMesh | null = null;
+  if (brazierSpecs.length > 0) {
+    const emberGeo = createEmberClusterGeometry();
+    ownedGeometries.push(emberGeo);
+    emberInstancedMesh = new THREE.InstancedMesh(emberGeo, emberMat, brazierSpecs.length);
+    emberInstancedMesh.castShadow = false;
+    emberInstancedMesh.receiveShadow = false;
+    emberInstancedMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    for (let i = 0; i < brazierSpecs.length; i++) {
+      const b = brazierSpecs[i];
+      _pos.set(b.x, b.y, b.z);
+      _euler.set(0, b.phase, 0, 'XYZ');
+      _quat.setFromEuler(_euler);
+      _scale.set(b.scale, b.scale, b.scale);
+      _mat.compose(_pos, _quat, _scale);
+      emberInstancedMesh.setMatrixAt(i, _mat);
+    }
+    emberInstancedMesh.instanceMatrix.needsUpdate = true;
+    emberInstancedMesh.computeBoundingSphere();
+    arenaRoot.add(emberInstancedMesh);
+  }
+
+  const prevUpdate = arenaRoot.userData.updateLevelEnv as
+    | ((dt: number, elapsed: number) => void)
+    | undefined;
+  const prevDispose = arenaRoot.userData.disposeLevelEnv as (() => void) | undefined;
+  let disposed = false;
+
+  arenaRoot.userData.updateLevelEnv = (dt: number, elapsed: number) => {
+    void dt;
+    prevUpdate?.(dt, elapsed);
+    if (disposed) return;
+
+    // 1. Subtle mountain-pass wind-driven cloth sway on gatehouse banners
+    if (bannerPosAttr && bannerRestPos && bannerWeight && bannerPhase) {
+      const arr = bannerPosAttr.array as Float32Array;
+      const count = bannerWeight.length;
+      for (let i = 0; i < count; i++) {
+        const w = bannerWeight[i];
+        if (w <= 0.0001) continue;
+        const i3 = i * 3;
+        const rx = bannerRestPos[i3];
+        const ry = bannerRestPos[i3 + 1];
+        const rz = bannerRestPos[i3 + 2];
+        const ph = bannerPhase[i];
+
+        const gust = 0.5 + 0.5 * Math.sin(elapsed * 0.95 + ph);
+        const billow = -(0.04 + 0.14 * gust);
+        const rippleX = Math.sin(elapsed * 3.1 - ry * 2.2 + rz * 1.4 + ph) * (0.04 + 0.035 * gust);
+        const rippleZ = Math.sin(elapsed * 2.35 - ry * 1.8 + ph * 1.3) * (0.03 + 0.025 * gust);
+
+        arr[i3] = rx + w * (billow + rippleX);
+        arr[i3 + 1] = ry + w * 0.03 * (0.4 + gust);
+        arr[i3 + 2] = rz + w * rippleZ;
+      }
+      bannerPosAttr.needsUpdate = true;
+    }
+
+    // 2. Flickering watch-brazier firelight & ember clusters
+    if (emberInstancedMesh) {
+      for (let i = 0; i < brazierSpecs.length; i++) {
+        const b = brazierSpecs[i];
+        const f1 = Math.sin(elapsed * 6.2 + b.phase);
+        const f2 = Math.sin(elapsed * 13.7 + b.phase * 1.7);
+        const f3 = Math.cos(elapsed * 19.3 + b.phase * 2.3);
+        const flicker = 0.55 * f1 + 0.3 * f2 + 0.15 * f3;
+
+        const sxz = b.scale * (1.0 + flicker * 0.08);
+        const sy = b.scale * (1.06 + flicker * 0.22);
+        _pos.set(b.x, b.y, b.z);
+        _euler.set(
+          0.04 * Math.sin(elapsed * 4.5 + b.phase),
+          b.phase,
+          -0.07 + 0.05 * Math.cos(elapsed * 3.9 + b.phase),
+          'XYZ',
+        );
+        _quat.setFromEuler(_euler);
+        _scale.set(sxz, sy, sxz);
+        _mat.compose(_pos, _quat, _scale);
+        emberInstancedMesh.setMatrixAt(i, _mat);
+
+        if (b.light) {
+          b.light.intensity = 2.6 * (0.86 + flicker * 0.2);
+          b.light.position.set(
+            b.lightBaseX + flicker * 0.03,
+            b.lightBaseY + flicker * 0.045,
+            b.lightBaseZ + f2 * 0.025,
+          );
+          _tmpColor.copy(_emberDeepColor).lerp(_emberBrightColor, 0.5 + flicker * 0.5);
+          b.light.color.copy(_tmpColor);
+        }
+      }
+      emberInstancedMesh.instanceMatrix.needsUpdate = true;
+    }
+
+    emberMat.emissiveIntensity =
+      1.68 + 0.24 * Math.sin(elapsed * 5.4) + 0.12 * Math.sin(elapsed * 12.1);
+    windowMat.emissiveIntensity =
+      0.92 + 0.08 * Math.sin(elapsed * 2.1) + 0.04 * Math.sin(elapsed * 4.9);
+  };
+
+  arenaRoot.userData.disposeLevelEnv = () => {
+    prevDispose?.();
+    if (disposed) return;
+    disposed = true;
+
+    for (const geo of ownedGeometries) {
+      geo.dispose();
+    }
+    ownedGeometries.length = 0;
+
+    for (const mat of ownedMaterials) {
+      mat.dispose();
+    }
+    ownedMaterials.length = 0;
+
+    emberInstancedMesh?.dispose();
+    emberInstancedMesh = null;
+    bannerPosAttr = null;
+    bannerRestPos = null;
+    bannerWeight = null;
+    bannerPhase = null;
+    brazierSpecs.length = 0;
+    brazierLights.length = 0;
+  };
 
   return brazierLights;
 }
