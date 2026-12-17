@@ -1494,11 +1494,17 @@ export class TolkienAudioEngine {
     if (target && this.ctx && this.ctx.state === 'running' && !this.paused) {
       this.startLevel2Scheduler();
     }
+    if (target !== 'shattered-causeway') {
+      this.stopLevel2Track();
+    }
   }
 
   public unlockActionMusic(): void {
     const ctx = this.ensureContext();
     if (!ctx || !this.l2MusicActive || this.paused) return;
+    if (this.actionLevelId === 'shattered-causeway') {
+      this.startLevel2TrackIfAvailable();
+    }
     if (this.l2SchedulerId === null) {
       this.startLevel2Scheduler();
     }
@@ -1509,6 +1515,42 @@ export class TolkienAudioEngine {
   }
 
   private actionLevelId: string | null = null;
+  private l2TrackEl: HTMLAudioElement | null = null;
+  private l2TrackUnavailable = false;
+
+  private syncLevel2TrackVolume(): void {
+    if (!this.l2TrackEl) return;
+    const vol = this.muted || this.musicMuted ? 0 : clamp01(this.masterVolume * this.musicVolume * 0.7);
+    this.l2TrackEl.volume = vol;
+  }
+
+  private startLevel2TrackIfAvailable(): void {
+    if (typeof window === 'undefined' || this.l2TrackUnavailable || this.paused) return;
+    if (!this.l2TrackEl) {
+      const el = new Audio('/assets/audio/calculated-siege.mp3');
+      el.loop = true;
+      el.preload = 'none';
+      el.addEventListener('error', () => {
+        this.l2TrackUnavailable = true;
+        this.l2TrackEl = null;
+      });
+      this.l2TrackEl = el;
+    }
+    this.syncLevel2TrackVolume();
+    this.l2TrackEl.play().catch(() => {
+      // Ignore autoplay/missing-file rejection
+    });
+  }
+
+  private stopLevel2Track(): void {
+    if (!this.l2TrackEl) return;
+    try {
+      this.l2TrackEl.pause();
+      this.l2TrackEl.currentTime = 0;
+    } catch {
+      // Ignore
+    }
+  }
 
   public setLevel2MusicActive(active: boolean): void {
     this.setActionTrackLevel(active ? 'shattered-causeway' : null);
@@ -2114,6 +2156,7 @@ export class TolkienAudioEngine {
 
   public dispose(): void {
     this.l2MusicActive = false;
+    this.stopLevel2Track();
     this.stopLevel2Music();
     this.detachVisibilityListener();
 
