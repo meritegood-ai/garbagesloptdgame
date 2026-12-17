@@ -182,7 +182,14 @@ export class TolkienAudioEngine {
     this.visibilityHandler = () => {
       const hidden = typeof document !== 'undefined' && document.hidden;
       this.notifyPauseChange(this.paused || hidden);
-      if (!this.ctx) return;
+      if (this.l2TrackEl) {
+      if (this.paused && !this.l2TrackEl.paused) {
+        this.l2TrackEl.pause();
+      } else if (!this.paused && this.actionLevelId === 'shattered-causeway' && !this.l2TrackUnavailable) {
+        this.l2TrackEl.play().catch(() => {});
+      }
+    }
+    if (!this.ctx) return;
       const now = this.ctx.currentTime;
       if (hidden) {
         if (this.ambienceBus) {
@@ -464,6 +471,13 @@ export class TolkienAudioEngine {
 
   public setAmbienceSkin(skinId: TolkienSkinId): void {
     this.currentSkin = skinId;
+    if (this.l2TrackEl) {
+      if (this.paused && !this.l2TrackEl.paused) {
+        this.l2TrackEl.pause();
+      } else if (!this.paused && this.actionLevelId === 'shattered-causeway' && !this.l2TrackUnavailable) {
+        this.l2TrackEl.play().catch(() => {});
+      }
+    }
     if (!this.ctx) return;
     const cfg = SKIN_AMBIENCE[skinId];
     const now = this.ctx.currentTime;
@@ -508,6 +522,13 @@ export class TolkienAudioEngine {
     if (changed) {
       const hidden = typeof document !== 'undefined' && document.hidden;
       this.notifyPauseChange(paused || hidden);
+    }
+    if (this.l2TrackEl) {
+      if (this.paused && !this.l2TrackEl.paused) {
+        this.l2TrackEl.pause();
+      } else if (!this.paused && this.actionLevelId === 'shattered-causeway' && !this.l2TrackUnavailable) {
+        this.l2TrackEl.play().catch(() => {});
+      }
     }
     if (!this.ctx) return;
     if (paused && this.ctx.state === 'running') {
@@ -565,6 +586,7 @@ export class TolkienAudioEngine {
       }
     }
     this.savePrefs();
+    this.syncLevel2TrackVolume();
   }
 
   public toggleMute(): boolean {
@@ -578,6 +600,7 @@ export class TolkienAudioEngine {
       this.masterGain.gain.setTargetAtTime(this.masterVolume, this.ctx.currentTime, 0.03);
     }
     this.savePrefs();
+    this.syncLevel2TrackVolume();
   }
 
   public getMasterVolume(): number {
@@ -590,6 +613,7 @@ export class TolkienAudioEngine {
       this.sfxBus.gain.setTargetAtTime(this.sfxVolume, this.ctx.currentTime, 0.03);
     }
     this.savePrefs();
+    this.syncLevel2TrackVolume();
   }
 
   public getSfxVolume(): number {
@@ -607,6 +631,7 @@ export class TolkienAudioEngine {
       );
     }
     this.savePrefs();
+    this.syncLevel2TrackVolume();
   }
 
   public getAmbienceVolume(): number {
@@ -624,6 +649,7 @@ export class TolkienAudioEngine {
       );
     }
     this.savePrefs();
+    this.syncLevel2TrackVolume();
   }
 
   public getMusicVolume(): number {
@@ -642,6 +668,7 @@ export class TolkienAudioEngine {
       );
     }
     this.savePrefs();
+    this.syncLevel2TrackVolume();
   }
 
   public isMusicMuted(): boolean {
@@ -1524,10 +1551,19 @@ export class TolkienAudioEngine {
     this.l2TrackEl.volume = vol;
   }
 
+  private static readonly L2_TRACK_PATH: string | null = '/assets/audio/Calculated_Siege.mp3';
+
   private startLevel2TrackIfAvailable(): void {
-    if (typeof window === 'undefined' || this.l2TrackUnavailable || this.paused) return;
+    if (
+      typeof window === 'undefined' ||
+      !TolkienAudioEngine.L2_TRACK_PATH ||
+      this.l2TrackUnavailable ||
+      this.paused
+    ) {
+      return;
+    }
     if (!this.l2TrackEl) {
-      const el = new Audio('/assets/audio/calculated-siege.mp3');
+      const el = new Audio(TolkienAudioEngine.L2_TRACK_PATH);
       el.loop = true;
       el.preload = 'none';
       el.addEventListener('error', () => {
