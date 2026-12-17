@@ -38,6 +38,7 @@ Every completed pass must report:
 - **Handoff Rule:** Read `.agent/HANDOFF.md` before editing and update `.agent/HANDOFF.md` after every verified build.
 
 ## 2. EXECUTION PROTOCOL
+- **Pre-Task Gate:** Run `git status --short` before starting. If unrelated modified files exist, stop and report them before proceeding unless the directive explicitly instructs you to leave them untouched.
 - **Strict Scope:** Touch only the files required by the directive. Do not refactor unrelated code, alter HUD layout, or modify `lib/game/engine.ts` unless explicitly instructed.
 - **Cleanliness:** Do not commit temporary logs, screenshots, or stray untracked files. Do not push to remote unless explicitly ordered.
 - **Ambiguity:** If a requirement conflicts with existing architecture or cannot be verified, stop and report the exact blocker—do not guess or substitute a silent workaround.
