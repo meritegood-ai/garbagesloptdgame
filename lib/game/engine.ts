@@ -18,6 +18,20 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { audioEngine } from './audioEngine';
 import { musicEngine, MusicStage } from './musicEngine';
 import {
+  createIntruderRig,
+  createInitialLocomotionState,
+  disposeRigArchetypeCache,
+} from './locomotion/rigBuilder';
+import { updateProceduralGait } from './locomotion/gaitSolver';
+import {
+  assignLocomotionLOD,
+  updateKinematicsFromTransform,
+  applyAdditiveDynamics,
+  triggerHitFlinch,
+  triggerAttackSwing,
+} from './locomotion/motionDynamics';
+import type { IntruderRig, LocomotionState } from './locomotion/types';
+import {
   ALL_RUNESTONES,
   COMBO_META,
   ENEMY_CONFIGS,
@@ -124,6 +138,8 @@ interface ActiveEnemy {
   armorShedDebrisSpawned: boolean;
   flinchSpring: number;
   flinchVel: number;
+  rig: IntruderRig | null;
+  locoState: LocomotionState;
   heading: THREE.Vector3;
   animPhase: number;
   prevYaw: number;
@@ -678,6 +694,8 @@ export class IronhornGameEngine {
       armorShedDebrisSpawned: false,
       flinchSpring: 0,
       flinchVel: 0,
+      rig: null,
+      locoState: createInitialLocomotionState(),
       heading: new THREE.Vector3(1, 0, 0),
       animPhase: 0,
       prevYaw: 0,
@@ -710,6 +728,7 @@ export class IronhornGameEngine {
 
   private releaseEnemyToPool(enemy: ActiveEnemy): void {
     enemy.alive = false;
+    enemy.locoState.isDying = true;
     enemy.meshRoot.visible = false;
     if (enemy.inPool) return;
     enemy.inPool = true;
@@ -1802,6 +1821,21 @@ export class IronhornGameEngine {
     enemy.armorShedDebrisSpawned = false;
     enemy.flinchSpring = 0;
     enemy.flinchVel = 0;
+    if (!enemy.rig || enemy.rig.archetype !== archetype) {
+      if (enemy.rig) {
+        enemy.meshRoot.remove(enemy.rig.mesh);
+        enemy.rig.disposeInstance();
+      }
+      enemy.rig = createIntruderRig(archetype);
+      enemy.meshRoot.add(enemy.rig.mesh);
+    }
+    enemy.locoState.phase = 0;
+    enemy.locoState.speed = 0;
+    enemy.locoState.isDying = false;
+    enemy.locoState.deathProgress = 0;
+    enemy.locoState.hitTimer = 0;
+    enemy.locoState.attackTimer = 0;
+    enemy.locoState.slowFactor = 1;
     enemy.lastHitTowerId = null;
     enemy.lastHitArchetype = null;
     enemy.lastHitPadId = null;
@@ -1829,6 +1863,7 @@ export class IronhornGameEngine {
     enemy.meshRoot.position.copy(enemy.position);
     enemy.meshRoot.rotation.y = enemy.prevYaw;
     // Keep individual enemy rig hidden; EnemyInstancedRenderer draws all active enemies & knockouts
+    enemy.locoState.isDying = true;
     enemy.meshRoot.visible = false;
     enemy.meshRoot.updateMatrixWorld(true);
 
@@ -2042,6 +2077,7 @@ export class IronhornGameEngine {
       }
     }
     this.emitBloodSpray(enemy.position.x, hitY, enemy.position.z, dirX, dirZ, opts.isCombo ? 8 : 4);
+    triggerHitFlinch(enemy.locoState, _v1.set(dirX, 0, dirZ), zoneKick * massKick);
     if (opts.isCombo || rawDamage >= enemy.maxHp * 0.25) {
       this.stampBloodDecal(enemy.position.x, enemy.position.z, 0.85);
     }
@@ -2244,6 +2280,7 @@ export class IronhornGameEngine {
 
     // Hide immediately; actual splice from activeEnemies + pool return happens in sweepDeadEnemies()
     // so the object reference can never be re-popped while still present in activeEnemies.
+    enemy.locoState.isDying = true;
     enemy.meshRoot.visible = false;
   }
 
@@ -3036,6 +3073,7 @@ export class IronhornGameEngine {
       const laneData = this.lanes[e.lane];
       if (!laneData) continue;
       if (e.distance >= laneData.totalLength) {
+        triggerAttackSwing(e.locoState);
         // Enemy breached the Citadel Gate!
         this.lives = Math.max(0, this.lives - e.livesDamage);
         const endPt = laneData.points[laneData.points.length - 1];
@@ -3122,6 +3160,17 @@ export class IronhornGameEngine {
       else if (deltaYaw < -Math.PI) deltaYaw += Math.PI * 2;
       const targetLean = THREE.MathUtils.clamp((deltaYaw / Math.max(dt, 0.001)) * 0.12, -0.34, 0.34);
       e.turnLean = THREE.MathUtils.lerp(e.turnLean, targetLean, Math.min(1, dt * 8));
+      if (e.rig) {
+        e.locoState.slowFactor = e.statuses.chillTimer > 0 ? 1 - e.statuses.chillStrength : 1.0;
+        assignLocomotionLOD(
+          e.locoState,
+          this.camera.position.distanceTo(e.position),
+          this.activeEnemies.length,
+        );
+        updateKinematicsFromTransform(e.locoState, _v1.copy(e.position), e.position, e.prevYaw, yaw, dt);
+        updateProceduralGait(e.rig, e.locoState, dt);
+        applyAdditiveDynamics(e.rig, e.locoState, dt);
+      }
       e.prevYaw = yaw;
     }
 
@@ -4190,6 +4239,17 @@ export class IronhornGameEngine {
 
   public dispose(): void {
     this.disposeBloodPools();
+    for (const e of this.activeEnemies) {
+      e.rig?.disposeInstance();
+      e.rig = null;
+    }
+    for (const pool of Object.values(this.enemyPools)) {
+      for (const e of pool) {
+        e.rig?.disposeInstance();
+        e.rig = null;
+      }
+    }
+    disposeRigArchetypeCache();
     this.disposed = true;
     cancelAnimationFrame(this.frameId);
     clearTimeout(this.frameId);
