@@ -1121,7 +1121,7 @@ export function buildLevel1Landmarks(
   for (const [cx, cz, rotY] of cottageSites) {
     addValleyCottage(buckets, sampleHeight, cx, cz, rotY);
   }
-  addTimberBridge(buckets, sampleHeight);
+  // Left-lane timber bridge removed to prevent intruder clipping
 
   // Merge by material for minimal draw calls (8 meshes total)
   const bannerMat = new THREE.MeshStandardMaterial({
