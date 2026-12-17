@@ -121,6 +121,9 @@ interface ActiveEnemy {
   bloodTrailTimer: number;
   armorShed: boolean;
   armorShedTimer: number;
+  armorShedDebrisSpawned: boolean;
+  flinchSpring: number;
+  flinchVel: number;
   heading: THREE.Vector3;
   animPhase: number;
   prevYaw: number;
@@ -672,6 +675,9 @@ export class IronhornGameEngine {
       bloodTrailTimer: 0,
       armorShed: false,
       armorShedTimer: 0,
+      armorShedDebrisSpawned: false,
+      flinchSpring: 0,
+      flinchVel: 0,
       heading: new THREE.Vector3(1, 0, 0),
       animPhase: 0,
       prevYaw: 0,
@@ -1791,6 +1797,9 @@ export class IronhornGameEngine {
     enemy.bloodTrailTimer = 0;
     enemy.armorShed = false;
     enemy.armorShedTimer = 0;
+    enemy.armorShedDebrisSpawned = false;
+    enemy.flinchSpring = 0;
+    enemy.flinchVel = 0;
     enemy.lastHitTowerId = null;
     enemy.lastHitArchetype = null;
     enemy.lastHitPadId = null;
@@ -2012,6 +2021,9 @@ export class IronhornGameEngine {
     const scale = ENEMY_CONFIGS[enemy.archetype].scale;
     const hitRoll = Math.random();
     enemy.lastHitZone = hitRoll < 0.22 ? 'head' : hitRoll < 0.72 ? 'torso' : 'legs';
+    const zoneKick = enemy.lastHitZone === 'head' ? 1.25 : enemy.lastHitZone === 'legs' ? 0.75 : 1.0;
+    const massKick = enemy.archetype === EnemyArchetype.IroncladOrc && !enemy.armorShed ? 0.45 : 1.0;
+    enemy.flinchVel = Math.min(12, enemy.flinchVel + 6.5 * zoneKick * massKick);
     const hitY =
       enemy.position.y +
       (enemy.lastHitZone === 'head' ? 1.35 : enemy.lastHitZone === 'torso' ? 0.85 : 0.3) * scale;
@@ -2040,8 +2052,8 @@ export class IronhornGameEngine {
     ) {
       enemy.armorShed = true;
       enemy.armorShedTimer = 0.3;
+      enemy.armorShedDebrisSpawned = false;
       enemy.flatArmor = 0;
-      this.spawnArmorDebris(enemy.position.x, enemy.position.y, enemy.position.z);
     }
 
     if (enemy.hp <= 0) {
@@ -2952,6 +2964,16 @@ export class IronhornGameEngine {
       if (e.armorShedTimer > 0) {
         e.armorShedTimer = Math.max(0, e.armorShedTimer - dt);
       }
+      // Second-order ligament/tendon spring-damper for hit impulse recovery
+      const springK = e.archetype === EnemyArchetype.IroncladOrc && !e.armorShed ? 95 : 140;
+      const springC = e.archetype === EnemyArchetype.IroncladOrc && !e.armorShed ? 22 : 18;
+      const springAcc = -springK * e.flinchSpring - springC * e.flinchVel;
+      e.flinchVel += springAcc * dt;
+      e.flinchSpring += e.flinchVel * dt;
+      if (Math.abs(e.flinchSpring) < 0.002 && Math.abs(e.flinchVel) < 0.01) {
+        e.flinchSpring = 0;
+        e.flinchVel = 0;
+      }
 
       // 4-state locomotion state machine (0: Healthy >60%, 1: Stagger 60-35%, 2: Kneel 35-10%, 3: Crawl <=10%)
       // Ironclad Orcs skip Kneel/Crawl and instead shed armor at <=35% HP into an exposed sprint.
@@ -3044,9 +3066,12 @@ export class IronhornGameEngine {
       if (!e.isAir && e.locomotionState > 0.5) {
         // Blended pelvis drop & pitch across States 1..3, clamped cleanly above road (y >= 0.02)
         const s = e.locomotionState;
-        const pelvisDip = s <= 1 ? s * 0.06 : s <= 2 ? 0.06 + (s - 1) * 0.16 : 0.22 + (s - 2) * 0.12;
+        const pelvisDip = s <= 1 ? s * 0.06 : s <= 2 ? 0.06 + (s - 1) * 0.18 : 0.24 + (s - 2) * 0.12;
         e.position.y = Math.max(0.02, e.position.y - pelvisDip);
-        e.meshRoot.rotation.x = s <= 1 ? s * 0.14 : s <= 2 ? 0.14 + (s - 1) * 0.28 : 0.42 + (s - 2) * 1.0;
+        e.meshRoot.rotation.x = s <= 1 ? s * 0.14 : s <= 2 ? 0.14 + (s - 1) * 0.34 : 0.48 + (s - 2) * 0.96;
+        // Coupled thoracic/pelvic weight-shift & alternating crawl sway
+        const swayAmp = s >= 2 ? 0.11 : isIronclad ? 0.075 : 0.045;
+        e.turnLean = Math.max(-0.5, Math.min(0.5, e.turnLean + Math.sin(e.animPhase) * swayAmp));
         if (s >= 1.5) {
           e.bloodTrailTimer += dt;
           if (e.bloodTrailTimer >= 0.35) {
@@ -3058,7 +3083,22 @@ export class IronhornGameEngine {
           e.turnLean = Math.max(-0.5, Math.min(0.5, e.turnLean + Math.sin(e.animPhase * 1.8) * wobbleAmp));
         }
       } else {
-        e.meshRoot.rotation.x = isIronclad && e.armorShed && e.armorShedTimer <= 0 ? 0.24 : 0;
+        if (isIronclad && e.armorShed && e.armorShedTimer > 0) {
+          // Dedicated 0.30s armor-ripping pose: rear back, twist torso, eject debris at rip beat (0.15s)
+          const shedProgress = 1 - e.armorShedTimer / 0.3;
+          e.meshRoot.rotation.x = -0.38 * Math.sin(shedProgress * Math.PI);
+          e.turnLean = Math.sin(shedProgress * Math.PI * 3) * 0.42;
+          if (!e.armorShedDebrisSpawned && e.armorShedTimer <= 0.16) {
+            e.armorShedDebrisSpawned = true;
+            this.spawnArmorDebris(e.position.x, e.position.y, e.position.z);
+          }
+        } else {
+          e.meshRoot.rotation.x = isIronclad && e.armorShed && e.armorShedTimer <= 0 ? 0.26 : 0;
+          if (!e.isAir) {
+            const marchSway = isIronclad ? (e.armorShed ? 0.06 : 0.075) : 0.04;
+            e.turnLean = Math.max(-0.5, Math.min(0.5, e.turnLean + Math.sin(e.animPhase) * marchSway));
+          }
+        }
       }
       e.meshRoot.position.copy(e.position);
 
@@ -3272,7 +3312,13 @@ export class IronhornGameEngine {
       const zoneMult = e.lastHitZone === 'head' ? 1.25 : e.lastHitZone === 'legs' ? 0.75 : 1.0;
       const massFlinch =
         e.archetype === EnemyArchetype.IroncladOrc && !e.armorShed ? 0.45 : 1.0;
-      sample.hitFlinch = rawFlinch * zoneMult * massFlinch;
+      const shedFlinch =
+        e.archetype === EnemyArchetype.IroncladOrc && e.armorShedTimer > 0 ? 0.85 : 0;
+      sample.hitFlinch = Math.max(
+        shedFlinch,
+        rawFlinch * zoneMult * massFlinch,
+        Math.min(1, Math.abs(e.flinchSpring)),
+      );
       sample.turnLean = e.turnLean;
       sample.stunned = e.statuses.stunTimer > 0;
       this.activeEnemySamples.push(sample);
