@@ -957,7 +957,7 @@ export const CAMPAIGN_WAVES: WaveConfig[] = [
     waveNumber: 8,
     title: 'Sky & Ward Assault',
     subtitle: 'Elite dual-vector strike · +20% Late-Wave Armor/Ward · Drops Runestone!',
-    clearBonusGold: 56,
+    clearBonusGold: 66,
     dropsRunestone: true,
     hpMultiplier: 1.9,
     defenseMultiplier: 1.2,
@@ -1023,7 +1023,7 @@ export const CAMPAIGN_WAVES: WaveConfig[] = [
     subtitle: 'Elite tri-lane siege · Drops final Runestone!',
     clearBonusGold: 69,
     dropsRunestone: true,
-    hpMultiplier: 2.33,
+    hpMultiplier: 2.08,
     defenseMultiplier: 1.2,
     groups: [
       {
@@ -1062,7 +1062,7 @@ export const CAMPAIGN_WAVES: WaveConfig[] = [
     subtitle: 'Heavy prelude before the Armored Siege Troll arrives.',
     clearBonusGold: 79,
     dropsRunestone: false,
-    hpMultiplier: 2.62,
+    hpMultiplier: 2.32,
     defenseMultiplier: 1.2,
     groups: [
       {
@@ -1454,7 +1454,7 @@ export const CAUSEWAY_WAVES: WaveConfig[] = [
     waveNumber: 6,
     title: 'Causeway Respite',
     subtitle: 'Steady armored columns — invest in Tier-2 upgrades & bridge links.',
-    clearBonusGold: 47,
+    clearBonusGold: 57,
     dropsRunestone: false,
     hpMultiplier: 1.34,
     defenseMultiplier: 1.0,
@@ -1479,7 +1479,7 @@ export const CAUSEWAY_WAVES: WaveConfig[] = [
     waveNumber: 7,
     title: 'Brood Convergence',
     subtitle: 'Splitters converge on the bridge — prepare splash follow-up!',
-    clearBonusGold: 50,
+    clearBonusGold: 60,
     dropsRunestone: false,
     hpMultiplier: 1.45,
     defenseMultiplier: 1.0,
@@ -1511,7 +1511,7 @@ export const CAUSEWAY_WAVES: WaveConfig[] = [
     waveNumber: 8,
     title: 'Obsidian Split Push',
     subtitle: 'Elite shielded & armored split push · +20% Armor/Ward · Drops Runestone!',
-    clearBonusGold: 56,
+    clearBonusGold: 66,
     dropsRunestone: true,
     hpMultiplier: 1.9,
     defenseMultiplier: 1.2,
@@ -1584,7 +1584,7 @@ export const CAUSEWAY_WAVES: WaveConfig[] = [
     subtitle: 'All vectors under heavy pressure · Drops final Runestone!',
     clearBonusGold: 69,
     dropsRunestone: true,
-    hpMultiplier: 2.33,
+    hpMultiplier: 2.08,
     defenseMultiplier: 1.2,
     groups: [
       {
@@ -1623,7 +1623,7 @@ export const CAUSEWAY_WAVES: WaveConfig[] = [
     subtitle: 'Fortified armored & warded assault on both East Citadel Gates.',
     clearBonusGold: 79,
     dropsRunestone: false,
-    hpMultiplier: 2.62,
+    hpMultiplier: 2.32,
     defenseMultiplier: 1.2,
     groups: [
       {
@@ -1662,7 +1662,7 @@ export const CAUSEWAY_WAVES: WaveConfig[] = [
     subtitle: 'DUAL BOSS FINALE · Two Armored Siege Trolls split toward both Citadel Gates!',
     clearBonusGold: 113,
     dropsRunestone: false,
-    hpMultiplier: 2.45,
+    hpMultiplier: 2.18,
     defenseMultiplier: 1.2,
     groups: [
       {

@@ -6,6 +6,29 @@
  * Usage: node scripts/sim-balance.mjs --level 2 --runs 100
  */
 
+import fs from 'node:fs';
+import path from 'node:path';
+
+function loadLevel2ConfigOverrides() {
+  const cfgPath = path.resolve(process.cwd(), 'lib/game/configs.ts');
+  const src = fs.readFileSync(cfgPath, 'utf8');
+  const start = src.indexOf('LEVEL 2: SHATTERED CAUSEWAY');
+  const end = src.indexOf('LEVEL 3:', start);
+  const block = start >= 0 ? src.slice(start, end > start ? end : undefined) : src;
+  const overrides = new Map();
+  const re = /waveNumber:\s*(\d+),[\s\S]*?clearBonusGold:\s*(\d+),[\s\S]*?hpMultiplier:\s*([\d.]+)/g;
+  let m;
+  while ((m = re.exec(block)) !== null) {
+    overrides.set(Number(m[1]), {
+      clearBonusGold: Number(m[2]),
+      hpMultiplier: Number(m[3]),
+    });
+  }
+  return overrides;
+}
+
+const L2_CONFIG_OVERRIDES = loadLevel2ConfigOverrides();
+
 function parseArgs(argv) {
   let level = 2;
   let runs = 100;
@@ -68,6 +91,39 @@ const WAVES = [
   { wave: 12, count: 36, hp: 1250, speed: 3.0, bounty: 30, livesDmg: 4 },
 ];
 
+const BASE_L2_HP_MULT = {
+  1: 1.0,
+  2: 1.05,
+  3: 1.12,
+  4: 1.2,
+  5: 1.28,
+  6: 1.34,
+  7: 1.45,
+  8: 1.9,
+  9: 2.09,
+  10: 2.33,
+  11: 2.62,
+  12: 2.45,
+};
+
+for (const w of WAVES) {
+  const ov = L2_CONFIG_OVERRIDES.get(w.wave);
+  if (ov) {
+    const baseMult = BASE_L2_HP_MULT[w.wave] || 1;
+    w.hp = Math.round(w.hp * (ov.hpMultiplier / baseMult));
+    w.clearBonusGold = ov.clearBonusGold;
+  }
+}
+
+console.log(
+  'Loaded CAUSEWAY_WAVES W6-W12:',
+  WAVES.filter((w) => w.wave >= 6).map((w) => ({
+    wave: w.wave,
+    clearBonusGold: w.clearBonusGold,
+    hpMultiplier: L2_CONFIG_OVERRIDES.get(w.wave)?.hpMultiplier,
+  })),
+);
+
 function simulateRun(botType, seed) {
   const rng = mulberry32(seed);
   let gold = STARTING_GOLD;
@@ -90,15 +146,21 @@ function simulateRun(botType, seed) {
     }
 
     if (botType === 'casual') {
-      // Casual bot buys affordable towers on reasonable pads and occasionally upgrades
+      // Casual bot spends available gold on towers or upgrades without hoarding
       let guard = 0;
-      while (guard++ < 6) {
-        if (placed.length < PADS.length && gold >= 70 && (placed.length < 5 || rng() < 0.65)) {
-          const used = new Set(placed.map((p) => p.padIdx));
-          const avail = PADS.filter((p) => !used.has(p.id));
-          if (avail.length === 0) break;
+      while (guard++ < 12) {
+        const used = new Set(placed.map((p) => p.padIdx));
+        const avail = PADS.filter((p) => !used.has(p.id));
+        if (avail.length > 0 && gold >= 70 && (placed.length < 7 || rng() < 0.5)) {
           const pick = avail[Math.floor(rng() * avail.length)];
-          const type = gold >= 115 && rng() < 0.4 ? 'beacon' : gold >= 85 && rng() < 0.3 ? 'frost' : 'elven';
+          const type =
+            gold >= 125 && rng() < 0.35
+              ? 'trebuchet'
+              : gold >= 115 && rng() < 0.4
+                ? 'beacon'
+                : gold >= 85 && rng() < 0.35
+                  ? 'frost'
+                  : 'elven';
           const cost = TOWERS[type].cost;
           if (gold >= cost) {
             gold -= cost;
@@ -106,15 +168,16 @@ function simulateRun(botType, seed) {
             continue;
           }
         }
-        const upgradable = placed.filter((p) => p.tier < 3);
-        if (upgradable.length > 0 && rng() < 0.55) {
+        const upgradable = placed.filter((p) => {
+          const cost = p.tier === 1 ? TOWERS[p.type].up2 : TOWERS[p.type].up3;
+          return p.tier < 3 && gold >= cost;
+        });
+        if (upgradable.length > 0) {
           const t = upgradable[Math.floor(rng() * upgradable.length)];
           const cost = t.tier === 1 ? TOWERS[t.type].up2 : TOWERS[t.type].up3;
-          if (gold >= cost) {
-            gold -= cost;
-            t.tier++;
-            continue;
-          }
+          gold -= cost;
+          t.tier++;
+          continue;
         }
         break;
       }
@@ -193,7 +256,7 @@ function simulateRun(botType, seed) {
     const leakRatio = Math.max(0, 1 - damageDealt / waveTotalHp);
     const leakedCount = Math.round(w.count * leakRatio);
     const killedCount = w.count - leakedCount;
-    gold += killedCount * w.bounty + 35 + w.wave * 5;
+    gold += killedCount * w.bounty + (w.clearBonusGold ?? 35 + w.wave * 5);
 
     const gateDmg = leakedCount * w.livesDmg;
     if (gateDmg > peakLeakDmg) {
