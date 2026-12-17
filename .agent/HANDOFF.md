@@ -16,7 +16,7 @@
 
 ## 3. Real File & Export Map
 - **Core Engine & Configs:**
-  - `lib/game/engine.ts` — `IronhornGameEngine` (WebGL2 renderer, PMREM IBL, pooled combat/VFX/telemetry checkpoints, `getTelemetryExportJson()`, Level 1–5 routing, `0.10s` hit flash/flinch, Skirmisher `< 50% HP` kneel `0.40x` + `0.75s` non-massive wounded buffer + `-0.18` Y dip, Ironclad heavy march `1.65` stride / `dt * 6.0` turn / `0.45x` flinch / `0.04` wobble / `0.14x` collapse, standard stumble `0.80x` & kneel `0.48x` + `-0.16` Y dip, damped turret yaw/pitch `0.55` blend & exponential recoil recovery `4.0`/`8.0`)
+  - `lib/game/engine.ts` — `IronhornGameEngine` (WebGL2 renderer, PMREM IBL, pooled combat/VFX/telemetry checkpoints, `getTelemetryExportJson()`, Level 1–5 routing, virtual `head`/`torso`/`legs` hitboxes, pooled `160` blood droplets + `120` ring-buffer ground decals + `48` armor debris plates, 4-state locomotion machine `>60%`/`60–35%`/`35–10%`/`<=10%` HP with `0.30s` blend & `y >= 0.02` clamp, Ironclad `<= 35% HP` `0.30s` armor-shed → exposed Skirmisher-speed sprint + `1.25x` incoming damage & `1.0x` flinch)
   - `lib/game/types.ts` — `LevelId`, `LaneId`, `TowerArchetype`, `EnemyArchetype`, `TelemetryCheckpoint`, `GameHudSnapshot`
   - `lib/game/configs.ts` — `LEVEL_CONFIGS`, `TOWER_CONFIGS`, `ENEMY_CONFIGS`, `getLevelConfig`, `getWaveConfig`
   - `lib/game/graphicsConfig.ts` — `QUALITY_PRESETS`, `PBR_TEX_SIZE`, `MAX_ACTIVE_RAGDOLLS`

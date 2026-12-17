@@ -116,6 +116,11 @@ interface ActiveEnemy {
   healTimer: number;
   hitFlashTimer: number;
   woundedKneelTimer: number;
+  lastHitZone: 'head' | 'torso' | 'legs';
+  locomotionState: number;
+  bloodTrailTimer: number;
+  armorShed: boolean;
+  armorShedTimer: number;
   heading: THREE.Vector3;
   animPhase: number;
   prevYaw: number;
@@ -489,6 +494,7 @@ export class IronhornGameEngine {
     this.refreshSharedPbrRefs(maxAniso);
     this.tacticalOverlays = new TacticalOverlayManager(this.scene);
     this.combatVfxPool = new CombatVfxPool(this.scene);
+    this.initBloodPools();
     if (typeof window !== 'undefined') {
       (window as unknown as Record<string, unknown>).__tdSetSkin = (skinId: TolkienSkinId) => {
         this.setTolkienSkin(skinId);
@@ -661,6 +667,11 @@ export class IronhornGameEngine {
       healTimer: 0,
       hitFlashTimer: 0,
       woundedKneelTimer: 0,
+      lastHitZone: 'torso',
+      locomotionState: 0,
+      bloodTrailTimer: 0,
+      armorShed: false,
+      armorShedTimer: 0,
       heading: new THREE.Vector3(1, 0, 0),
       animPhase: 0,
       prevYaw: 0,
@@ -1775,6 +1786,11 @@ export class IronhornGameEngine {
     enemy.healTimer = 3.5;
     enemy.hitFlashTimer = 0;
     enemy.woundedKneelTimer = 0;
+    enemy.lastHitZone = 'torso';
+    enemy.locomotionState = 0;
+    enemy.bloodTrailTimer = 0;
+    enemy.armorShed = false;
+    enemy.armorShedTimer = 0;
     enemy.lastHitTowerId = null;
     enemy.lastHitArchetype = null;
     enemy.lastHitPadId = null;
@@ -1982,8 +1998,51 @@ export class IronhornGameEngine {
       sourceTower.state.overkillDamage += overkill;
     }
 
+    if (
+      enemy.armorShed &&
+      enemy.armorShedTimer <= 0 &&
+      enemy.archetype === EnemyArchetype.IroncladOrc
+    ) {
+      finalHpDmg *= 1.25;
+    }
+
     enemy.hp -= finalHpDmg;
     enemy.hitFlashTimer = 0.10;
+    // Virtual hit zone resolution (head / torso / legs) & directional blood spray
+    const scale = ENEMY_CONFIGS[enemy.archetype].scale;
+    const hitRoll = Math.random();
+    enemy.lastHitZone = hitRoll < 0.22 ? 'head' : hitRoll < 0.72 ? 'torso' : 'legs';
+    const hitY =
+      enemy.position.y +
+      (enemy.lastHitZone === 'head' ? 1.35 : enemy.lastHitZone === 'torso' ? 0.85 : 0.3) * scale;
+    let dirX = enemy.heading.x;
+    let dirZ = enemy.heading.z;
+    if (sourceTower) {
+      const pad = this.levelConfig.padMap[sourceTower.state.padId];
+      if (pad) {
+        const dx = enemy.position.x - pad.position.x;
+        const dz = enemy.position.z - pad.position.z;
+        const len = Math.hypot(dx, dz) || 1;
+        dirX = dx / len;
+        dirZ = dz / len;
+      }
+    }
+    this.emitBloodSpray(enemy.position.x, hitY, enemy.position.z, dirX, dirZ, opts.isCombo ? 8 : 4);
+    if (opts.isCombo || rawDamage >= enemy.maxHp * 0.25) {
+      this.stampBloodDecal(enemy.position.x, enemy.position.z, 0.85);
+    }
+
+    if (
+      enemy.archetype === EnemyArchetype.IroncladOrc &&
+      !enemy.armorShed &&
+      enemy.hp > 0 &&
+      enemy.hp / enemy.maxHp <= 0.35
+    ) {
+      enemy.armorShed = true;
+      enemy.armorShedTimer = 0.3;
+      enemy.flatArmor = 0;
+      this.spawnArmorDebris(enemy.position.x, enemy.position.y, enemy.position.z);
+    }
 
     if (enemy.hp <= 0) {
       const isMassive =
@@ -2157,6 +2216,7 @@ export class IronhornGameEngine {
         (killer?.state.tier ?? 1) >= 3;
       const standardMult = enemy.archetype === EnemyArchetype.IroncladOrc ? 0.14 : 0.28;
       _v1.multiplyScalar(isMassiveHit ? 1.35 : standardMult);
+      this.stampBloodDecal(enemy.position.x, enemy.position.z, isMassiveHit ? 1.35 : 0.95);
       this.enemyInstancedRenderer.spawnKnockout(
         enemy.archetype,
         enemy.position,
@@ -2889,27 +2949,62 @@ export class IronhornGameEngine {
       if (e.woundedKneelTimer > 0) {
         e.woundedKneelTimer = Math.max(0, e.woundedKneelTimer - dt);
       }
+      if (e.armorShedTimer > 0) {
+        e.armorShedTimer = Math.max(0, e.armorShedTimer - dt);
+      }
 
-      // Movement along spline (applies Unstable Bridge +15% speed zone + low-HP stumble/kneel wear)
+      // 4-state locomotion state machine (0: Healthy >60%, 1: Stagger 60-35%, 2: Kneel 35-10%, 3: Crawl <=10%)
+      // Ironclad Orcs skip Kneel/Crawl and instead shed armor at <=35% HP into an exposed sprint.
       let stepDist = 0;
       const hpRatio = !e.isAir && e.maxHp > 0 ? e.hp / e.maxHp : 1;
       const isSkirmisher = e.archetype === EnemyArchetype.GoblinSkirmisher;
       const isIronclad = e.archetype === EnemyArchetype.IroncladOrc;
-      const isKneeling =
-        !e.isAir &&
-        (isSkirmisher ? hpRatio < 0.5 || e.woundedKneelTimer > 0 : hpRatio < 0.3);
-      const hpSpeedMult = isKneeling ? (isSkirmisher ? 0.4 : 0.48) : hpRatio <= 0.6 ? 0.8 : 1.0;
+      const targetState = e.isAir
+        ? 0
+        : isIronclad
+          ? hpRatio > 0.6 || e.armorShed
+            ? 0
+            : 1
+          : hpRatio > 0.6
+            ? 0
+            : hpRatio > 0.35
+              ? 1
+              : hpRatio > 0.1 && e.woundedKneelTimer <= 0
+                ? 2
+                : 3;
+      e.locomotionState = THREE.MathUtils.lerp(
+        e.locomotionState,
+        targetState,
+        Math.min(1, dt / 0.3),
+      );
+      const hpSpeedMult =
+        isIronclad && e.armorShedTimer > 0
+          ? 0.15
+          : e.locomotionState < 0.5
+            ? 1.0
+            : e.locomotionState < 1.5
+              ? 0.75
+              : e.locomotionState < 2.5
+                ? isSkirmisher
+                  ? 0.4
+                  : 0.42
+                : 0.21;
+      const effectiveBaseSpeed =
+        isIronclad && e.armorShed && e.armorShedTimer <= 0
+          ? ENEMY_CONFIGS[EnemyArchetype.GoblinSkirmisher].speed
+          : e.baseSpeed;
       if (e.statuses.stunTimer <= 0) {
         const slowMult = e.statuses.chillTimer > 0 ? 1 - e.statuses.chillStrength : 1.0;
         const zoneMult = this.getSpeedZoneMultiplier(e);
-        stepDist = e.baseSpeed * slowMult * zoneMult * hpSpeedMult * dt;
+        stepDist = effectiveBaseSpeed * slowMult * zoneMult * hpSpeedMult * dt;
         e.distance += stepDist;
       }
 
       if (e.isAir) {
         e.animPhase += dt * (e.statuses.stunTimer > 0 ? 1.5 : 4.6);
       } else {
-        e.animPhase += stepDist * (isIronclad ? 1.65 : 2.35);
+        const strideScale = isIronclad ? (e.armorShed ? 2.55 : 1.65) : 2.35;
+        e.animPhase += stepDist * strideScale;
       }
 
       const laneData = this.lanes[e.lane];
@@ -2946,14 +3041,24 @@ export class IronhornGameEngine {
 
       e.progress = e.distance / laneData.totalLength;
       this.sampleLanePosition(e.lane, e.distance, e.position);
-      if (isKneeling) {
-        // Critically wounded kneel dip, clamped cleanly above road surface
-        const kneelDip = isSkirmisher ? 0.18 : isIronclad ? 0.12 : 0.16;
-        e.position.y = Math.max(0.02, e.position.y - kneelDip);
-      } else if (!e.isAir && hpRatio <= 0.6) {
-        // Stumbling lateral stagger wobble (minimal for heavy Ironclad Orcs)
-        const wobbleAmp = isIronclad ? 0.04 : 0.14;
-        e.turnLean = Math.max(-0.5, Math.min(0.5, e.turnLean + Math.sin(e.animPhase * 1.8) * wobbleAmp));
+      if (!e.isAir && e.locomotionState > 0.5) {
+        // Blended pelvis drop & pitch across States 1..3, clamped cleanly above road (y >= 0.02)
+        const s = e.locomotionState;
+        const pelvisDip = s <= 1 ? s * 0.06 : s <= 2 ? 0.06 + (s - 1) * 0.16 : 0.22 + (s - 2) * 0.12;
+        e.position.y = Math.max(0.02, e.position.y - pelvisDip);
+        e.meshRoot.rotation.x = s <= 1 ? s * 0.14 : s <= 2 ? 0.14 + (s - 1) * 0.28 : 0.42 + (s - 2) * 1.0;
+        if (s >= 1.5) {
+          e.bloodTrailTimer += dt;
+          if (e.bloodTrailTimer >= 0.35) {
+            e.bloodTrailTimer = 0;
+            this.stampBloodDecal(e.position.x, e.position.z, 0.55);
+          }
+        } else if (s >= 0.5) {
+          const wobbleAmp = isIronclad ? 0.04 : 0.14;
+          e.turnLean = Math.max(-0.5, Math.min(0.5, e.turnLean + Math.sin(e.animPhase * 1.8) * wobbleAmp));
+        }
+      } else {
+        e.meshRoot.rotation.x = isIronclad && e.armorShed && e.armorShedTimer <= 0 ? 0.24 : 0;
       }
       e.meshRoot.position.copy(e.position);
 
@@ -2975,6 +3080,8 @@ export class IronhornGameEngine {
       e.turnLean = THREE.MathUtils.lerp(e.turnLean, targetLean, Math.min(1, dt * 8));
       e.prevYaw = yaw;
     }
+
+    this.updateBloodPools(dt);
 
     // 3. Step Rime Ward Frozen Ground Runes
     for (const rune of this.groundRunePool) {
@@ -3162,7 +3269,10 @@ export class IronhornGameEngine {
       sample.hasWard = e.ward > 0.5;
       sample.wardRatio = e.maxWard > 0 ? Math.min(1, e.ward / e.maxWard) : 0;
       const rawFlinch = e.hitFlashTimer > 0 ? Math.min(1, e.hitFlashTimer / 0.10) : 0;
-      sample.hitFlinch = e.archetype === EnemyArchetype.IroncladOrc ? rawFlinch * 0.45 : rawFlinch;
+      const zoneMult = e.lastHitZone === 'head' ? 1.25 : e.lastHitZone === 'legs' ? 0.75 : 1.0;
+      const massFlinch =
+        e.archetype === EnemyArchetype.IroncladOrc && !e.armorShed ? 0.45 : 1.0;
+      sample.hitFlinch = rawFlinch * zoneMult * massFlinch;
       sample.turnLean = e.turnLean;
       sample.stunned = e.statuses.stunTimer > 0;
       this.activeEnemySamples.push(sample);
@@ -3757,7 +3867,279 @@ export class IronhornGameEngine {
     return JSON.stringify(payload, null, 2);
   }
 
+  // ---------------------------------------------------------------------------
+  // Procedural Blood Spray (160) & Ground Decals (120) — Pooled InstancedMesh
+  // ---------------------------------------------------------------------------
+  private static readonly MAX_BLOOD_DROPLETS = 160;
+  private static readonly MAX_BLOOD_DECALS = 120;
+  private static readonly MAX_ARMOR_DEBRIS = 48;
+  private bloodDropletMesh: THREE.InstancedMesh | null = null;
+  private bloodDecalMesh: THREE.InstancedMesh | null = null;
+  private armorDebrisMesh: THREE.InstancedMesh | null = null;
+  private armorDebris: Array<{
+    active: boolean;
+    x: number;
+    y: number;
+    z: number;
+    vx: number;
+    vy: number;
+    vz: number;
+    rx: number;
+    ry: number;
+    life: number;
+    maxLife: number;
+  }> = [];
+  private bloodDroplets: Array<{
+    active: boolean;
+    x: number;
+    y: number;
+    z: number;
+    vx: number;
+    vy: number;
+    vz: number;
+    life: number;
+    maxLife: number;
+  }> = [];
+  private bloodDecalCount = 0;
+  private bloodDecalCursor = 0;
+  private readonly _bloodDummy = new THREE.Object3D();
+
+  private initBloodPools(): void {
+    if (this.bloodDropletMesh) return;
+    const dropGeo = new THREE.BoxGeometry(0.06, 0.06, 0.06);
+    const dropMat = new THREE.MeshBasicMaterial({ color: 0x991111 });
+    this.bloodDropletMesh = new THREE.InstancedMesh(
+      dropGeo,
+      dropMat,
+      IronhornGameEngine.MAX_BLOOD_DROPLETS,
+    );
+    this.bloodDropletMesh.count = 0;
+    this.bloodDropletMesh.frustumCulled = false;
+    this.scene.add(this.bloodDropletMesh);
+
+    for (let i = 0; i < IronhornGameEngine.MAX_BLOOD_DROPLETS; i++) {
+      this.bloodDroplets.push({
+        active: false,
+        x: 0,
+        y: 0,
+        z: 0,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        life: 0,
+        maxLife: 0.45,
+      });
+    }
+
+    const decalGeo = new THREE.CircleGeometry(0.32, 8);
+    decalGeo.rotateX(-Math.PI / 2);
+    const decalMat = new THREE.MeshBasicMaterial({
+      color: 0x6e0b0b,
+      transparent: true,
+      opacity: 0.78,
+      depthWrite: false,
+    });
+    this.bloodDecalMesh = new THREE.InstancedMesh(
+      decalGeo,
+      decalMat,
+      IronhornGameEngine.MAX_BLOOD_DECALS,
+    );
+    this.bloodDecalMesh.count = 0;
+    this.bloodDecalMesh.frustumCulled = false;
+    this.scene.add(this.bloodDecalMesh);
+
+    const debrisGeo = new THREE.BoxGeometry(0.24, 0.16, 0.22);
+    const debrisMat = new THREE.MeshStandardMaterial({
+      color: 0x3b3f46,
+      roughness: 0.55,
+      metalness: 0.75,
+    });
+    this.armorDebrisMesh = new THREE.InstancedMesh(
+      debrisGeo,
+      debrisMat,
+      IronhornGameEngine.MAX_ARMOR_DEBRIS,
+    );
+    this.armorDebrisMesh.count = 0;
+    this.armorDebrisMesh.frustumCulled = false;
+    this.scene.add(this.armorDebrisMesh);
+    for (let i = 0; i < IronhornGameEngine.MAX_ARMOR_DEBRIS; i++) {
+      this.armorDebris.push({
+        active: false,
+        x: 0,
+        y: 0,
+        z: 0,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        rx: 0,
+        ry: 0,
+        life: 0,
+        maxLife: 1.4,
+      });
+    }
+  }
+
+  private spawnArmorDebris(x: number, y: number, z: number): void {
+    if (!this.armorDebrisMesh) return;
+    let spawned = 0;
+    for (let i = 0; i < this.armorDebris.length && spawned < 4; i++) {
+      const p = this.armorDebris[i];
+      if (p.active) continue;
+      p.active = true;
+      p.x = x;
+      p.y = y + 0.9;
+      p.z = z;
+      const angle = (spawned / 4) * Math.PI * 2 + Math.random() * 0.5;
+      p.vx = Math.cos(angle) * (2.6 + Math.random() * 1.4);
+      p.vy = 2.4 + Math.random() * 1.6;
+      p.vz = Math.sin(angle) * (2.6 + Math.random() * 1.4);
+      p.rx = Math.random() * Math.PI;
+      p.ry = Math.random() * Math.PI;
+      p.life = 0;
+      p.maxLife = 1.4;
+      spawned++;
+    }
+  }
+
+  private emitBloodSpray(
+    x: number,
+    y: number,
+    z: number,
+    dirX: number,
+    dirZ: number,
+    count: number,
+  ): void {
+    if (!this.bloodDropletMesh) return;
+    let spawned = 0;
+    for (let i = 0; i < this.bloodDroplets.length && spawned < count; i++) {
+      const d = this.bloodDroplets[i];
+      if (d.active) continue;
+      d.active = true;
+      d.x = x;
+      d.y = y;
+      d.z = z;
+      const spread = 1.8;
+      d.vx = dirX * 3.2 + (Math.random() - 0.5) * spread;
+      d.vy = 1.6 + Math.random() * 2.2;
+      d.vz = dirZ * 3.2 + (Math.random() - 0.5) * spread;
+      d.life = 0;
+      d.maxLife = 0.35 + Math.random() * 0.25;
+      spawned++;
+    }
+  }
+
+  private stampBloodDecal(x: number, z: number, scale: number): void {
+    if (!this.bloodDecalMesh) return;
+    const idx = this.bloodDecalCursor;
+    this.bloodDecalCursor = (this.bloodDecalCursor + 1) % IronhornGameEngine.MAX_BLOOD_DECALS;
+    if (this.bloodDecalCount < IronhornGameEngine.MAX_BLOOD_DECALS) {
+      this.bloodDecalCount++;
+      this.bloodDecalMesh.count = this.bloodDecalCount;
+    }
+    this._bloodDummy.position.set(x, 0.018, z);
+    this._bloodDummy.rotation.set(0, Math.random() * Math.PI * 2, 0);
+    this._bloodDummy.scale.set(scale, 1, scale * (0.75 + Math.random() * 0.4));
+    this._bloodDummy.updateMatrix();
+    this.bloodDecalMesh.setMatrixAt(idx, this._bloodDummy.matrix);
+    this.bloodDecalMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  private updateBloodPools(dt: number): void {
+    if (!this.bloodDropletMesh) return;
+    let visibleCount = 0;
+    for (let i = 0; i < this.bloodDroplets.length; i++) {
+      const d = this.bloodDroplets[i];
+      if (!d.active) continue;
+      d.life += dt;
+      if (d.life >= d.maxLife) {
+        d.active = false;
+        continue;
+      }
+      d.vy -= 18.0 * dt;
+      d.x += d.vx * dt;
+      d.y += d.vy * dt;
+      d.z += d.vz * dt;
+      if (d.y < 0.02) {
+        d.y = 0.02;
+        d.vy = Math.abs(d.vy) * 0.2;
+        d.vx *= 0.6;
+        d.vz *= 0.6;
+      }
+      const s = 1.0 - d.life / d.maxLife;
+      this._bloodDummy.position.set(d.x, d.y, d.z);
+      this._bloodDummy.rotation.set(0, 0, 0);
+      this._bloodDummy.scale.setScalar(Math.max(0.1, s));
+      this._bloodDummy.updateMatrix();
+      this.bloodDropletMesh.setMatrixAt(visibleCount++, this._bloodDummy.matrix);
+    }
+    this.bloodDropletMesh.count = visibleCount;
+    if (visibleCount > 0) {
+      this.bloodDropletMesh.instanceMatrix.needsUpdate = true;
+    }
+
+    if (this.armorDebrisMesh) {
+      let debrisCount = 0;
+      for (let i = 0; i < this.armorDebris.length; i++) {
+        const p = this.armorDebris[i];
+        if (!p.active) continue;
+        p.life += dt;
+        if (p.life >= p.maxLife) {
+          p.active = false;
+          continue;
+        }
+        p.vy -= 18.0 * dt;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.z += p.vz * dt;
+        p.rx += dt * 7.5;
+        p.ry += dt * 5.2;
+        if (p.y < 0.08) {
+          p.y = 0.08;
+          p.vy = Math.abs(p.vy) * 0.25;
+          p.vx *= 0.65;
+          p.vz *= 0.65;
+        }
+        const fade = p.life > 1.0 ? 1.0 - (p.life - 1.0) / 0.4 : 1.0;
+        this._bloodDummy.position.set(p.x, p.y, p.z);
+        this._bloodDummy.rotation.set(p.rx, p.ry, 0);
+        this._bloodDummy.scale.setScalar(Math.max(0.05, fade));
+        this._bloodDummy.updateMatrix();
+        this.armorDebrisMesh.setMatrixAt(debrisCount++, this._bloodDummy.matrix);
+      }
+      this.armorDebrisMesh.count = debrisCount;
+      if (debrisCount > 0) {
+        this.armorDebrisMesh.instanceMatrix.needsUpdate = true;
+      }
+    }
+  }
+
+  private disposeBloodPools(): void {
+    if (this.bloodDropletMesh) {
+      this.scene.remove(this.bloodDropletMesh);
+      this.bloodDropletMesh.geometry.dispose();
+      (this.bloodDropletMesh.material as THREE.Material).dispose();
+      this.bloodDropletMesh = null;
+    }
+    if (this.bloodDecalMesh) {
+      this.scene.remove(this.bloodDecalMesh);
+      this.bloodDecalMesh.geometry.dispose();
+      (this.bloodDecalMesh.material as THREE.Material).dispose();
+      this.bloodDecalMesh = null;
+    }
+    if (this.armorDebrisMesh) {
+      this.scene.remove(this.armorDebrisMesh);
+      this.armorDebrisMesh.geometry.dispose();
+      (this.armorDebrisMesh.material as THREE.Material).dispose();
+      this.armorDebrisMesh = null;
+    }
+    this.armorDebris.length = 0;
+    this.bloodDroplets.length = 0;
+    this.bloodDecalCount = 0;
+    this.bloodDecalCursor = 0;
+  }
+
   public dispose(): void {
+    this.disposeBloodPools();
     this.disposed = true;
     cancelAnimationFrame(this.frameId);
     clearTimeout(this.frameId);
