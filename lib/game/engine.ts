@@ -499,6 +499,7 @@ export class IronhornGameEngine {
     }
     this.lastMusicStage = 'pastoral';
     musicEngine.setActiveLevel(this.currentLevelId);
+    audioEngine.setActionTrackLevel(this.currentLevelId);
   }
 
   private initLanes(): void {
@@ -807,6 +808,7 @@ export class IronhornGameEngine {
 
   private handlePointerDown = (e: PointerEvent): void => {
     musicEngine.unlockAndStartIfLevel1();
+    audioEngine.unlockActionMusic();
     if (e.button === 2) {
       this.isRightDragging = true;
       this.lastPointerX = e.clientX;
@@ -921,6 +923,7 @@ export class IronhornGameEngine {
     }
     this.keysDown.add(e.code);
     musicEngine.unlockAndStartIfLevel1();
+    audioEngine.unlockActionMusic();
 
     if (e.code === 'Space') {
       e.preventDefault();
@@ -1011,6 +1014,7 @@ export class IronhornGameEngine {
 
   public setPreviewArchetype(archetype: TowerArchetype | null): void {
     musicEngine.unlockAndStartIfLevel1();
+    audioEngine.unlockActionMusic();
     this.previewArchetype = archetype;
     this.updateSelectionVisuals();
     this.emitHudSnapshot();
@@ -1018,6 +1022,7 @@ export class IronhornGameEngine {
 
   public selectPad(padId: string | null): void {
     musicEngine.unlockAndStartIfLevel1();
+    audioEngine.unlockActionMusic();
     this.selectedPadId = padId;
     if (padId !== null) this.pinnedEnemyId = null;
     this.previewArchetype = null;
@@ -1170,6 +1175,7 @@ export class IronhornGameEngine {
   public togglePause(): void {
     this.isPaused = !this.isPaused;
     musicEngine.unlockAndStartIfLevel1();
+    audioEngine.unlockActionMusic();
     this.syncMusicPaused(this.isPaused);
     audioEngine.playUiClick();
     this.emitHudSnapshot();
@@ -1177,6 +1183,7 @@ export class IronhornGameEngine {
 
   public setTimeScale(scale: 1 | 2 | 3): void {
     musicEngine.unlockAndStartIfLevel1();
+    audioEngine.unlockActionMusic();
     this.timeScale = scale;
     audioEngine.playUiClick();
     this.emitHudSnapshot();
@@ -1184,6 +1191,7 @@ export class IronhornGameEngine {
 
   public toggleAutoWave(): void {
     musicEngine.unlockAndStartIfLevel1();
+    audioEngine.unlockActionMusic();
     this.autoWave = !this.autoWave;
     audioEngine.playUiClick();
     this.emitHudSnapshot();
@@ -1191,12 +1199,14 @@ export class IronhornGameEngine {
 
   public toggleMute(): void {
     musicEngine.unlockAndStartIfLevel1();
+    audioEngine.unlockActionMusic();
     audioEngine.setMuted(!audioEngine.isMuted());
     this.emitHudSnapshot();
   }
 
   public callWaveEarly(): void {
     musicEngine.unlockAndStartIfLevel1();
+    audioEngine.unlockActionMusic();
     if (this.phase !== GamePhase.Planning) return;
     const bonus = this.computeEarlyCallBonus();
     this.gold += bonus;
@@ -1221,6 +1231,7 @@ export class IronhornGameEngine {
 
   public buildTower(padId: string, archetype: TowerArchetype): boolean {
     musicEngine.unlockAndStartIfLevel1();
+    audioEngine.unlockActionMusic();
     if (this.activeTowers.has(padId)) return false;
     const pad = this.levelConfig.padMap[padId];
     if (!pad) return false;
@@ -1312,6 +1323,7 @@ export class IronhornGameEngine {
 
   public upgradeTower(padId: string, branchChoice: TowerBranch = TowerBranch.None): boolean {
     musicEngine.unlockAndStartIfLevel1();
+    audioEngine.unlockActionMusic();
     const tower = this.activeTowers.get(padId);
     if (!tower) return false;
     const cfg = TOWER_CONFIGS[tower.state.archetype];
@@ -1397,6 +1409,7 @@ export class IronhornGameEngine {
 
   public sellTower(padId: string): void {
     musicEngine.unlockAndStartIfLevel1();
+    audioEngine.unlockActionMusic();
     const tower = this.activeTowers.get(padId);
     if (!tower) return;
     const refundRate =
@@ -1432,6 +1445,7 @@ export class IronhornGameEngine {
 
   public setTowerPriority(padId: string, priority: TargetingPriority): void {
     musicEngine.unlockAndStartIfLevel1();
+    audioEngine.unlockActionMusic();
     const tower = this.activeTowers.get(padId);
     if (!tower) return;
     tower.state.priority = priority;
@@ -1441,6 +1455,7 @@ export class IronhornGameEngine {
 
   public selectRunestoneDraft(stone: RunestoneId): void {
     musicEngine.unlockAndStartIfLevel1();
+    audioEngine.unlockActionMusic();
     if (!this.pendingDraft || !this.pendingDraft.includes(stone)) return;
     this.ownedRunestones.push(stone);
     this.pendingDraft = null;
@@ -1452,6 +1467,7 @@ export class IronhornGameEngine {
 
   public socketRunestone(padId: string, stone: RunestoneId | null): void {
     musicEngine.unlockAndStartIfLevel1();
+    audioEngine.unlockActionMusic();
     const tower = this.activeTowers.get(padId);
     if (!tower) return;
     // Allow swapping freely during Planning; allow socketing into an empty slot anytime
@@ -1493,6 +1509,7 @@ export class IronhornGameEngine {
 
   public continueEndless(): void {
     musicEngine.unlockAndStartIfLevel1();
+    audioEngine.unlockActionMusic();
     this.isEndless = true;
     this.phase = GamePhase.Planning;
     this.waveNumber = TOTAL_CAMPAIGN_WAVES + 1;
@@ -1502,11 +1519,15 @@ export class IronhornGameEngine {
     );
     this.showBanner('Endless Mode Engaged — Survive the Infinite Siege!');
     audioEngine.playWaveHorn();
+    if (this.currentLevelId !== LevelId.IronhornPass) {
+      audioEngine.setActionWaveIntensity(this.waveNumber);
+    }
     this.emitHudSnapshot();
   }
 
   public loadLevel(levelId: LevelId): void {
     musicEngine.unlockAndStartIfLevel1();
+    audioEngine.unlockActionMusic();
     if (this.currentLevelId === levelId) return;
 
     this.currentLevelId = levelId;
@@ -1532,6 +1553,7 @@ export class IronhornGameEngine {
     this.restartGame();
     this.lastMusicStage = 'pastoral';
     musicEngine.setActiveLevel(this.currentLevelId);
+    audioEngine.setActionTrackLevel(this.currentLevelId);
     this.showBanner(
       this.levelConfig.mechanicTag
         ? `${this.levelConfig.shortLabel} — ${this.levelConfig.mechanicTag}`
@@ -1613,6 +1635,7 @@ export class IronhornGameEngine {
     this.lastMusicStage = 'pastoral';
     this.lastMusicPaused = false;
     musicEngine.setActiveLevel(this.currentLevelId);
+    audioEngine.setActionTrackLevel(this.currentLevelId);
     musicEngine.setPaused(false);
     this.emitHudSnapshot();
   }
@@ -1700,6 +1723,9 @@ export class IronhornGameEngine {
     this.spawnQueue.sort((a, b) => a.spawnTime - b.spawnTime);
 
     audioEngine.playWaveHorn();
+    if (this.currentLevelId !== LevelId.IronhornPass) {
+      audioEngine.setActionWaveIntensity(this.waveNumber);
+    }
     this.syncMusicStage();
     this.showBanner(`Wave ${wave.waveNumber}: ${wave.title}`);
     this.eventBus.emit('wave_started', { wave: wave.waveNumber, earlyBonus });

@@ -1432,7 +1432,689 @@ export class TolkienAudioEngine {
     }
   }
 
+  // ---------------------------------------------------------------------------
+  // Level 2 (Shattered Causeway) — 105 BPM Dark Cinematic Ambient Soundtrack
+  // Purely instrumental, zero external assets, strict polyphony & teardown.
+  // ---------------------------------------------------------------------------
+  private l2MusicActive = false;
+  private l2SchedulerId: number | null = null;
+  private l2NextStepTime = 0;
+  private l2StepIndex = 0;
+  private l2WaveIntensity = 0.2;
+  private l2ActiveVoices = 0;
+  private readonly l2MaxVoices = 10;
+  private l2TrackedNodes: Set<AudioNode> = new Set();
+  private l2DelayInput: GainNode | null = null;
+  private l2DelayL: DelayNode | null = null;
+  private l2DelayR: DelayNode | null = null;
+  private l2DelayFilter: BiquadFilterNode | null = null;
+  private l2DelayFeedback: GainNode | null = null;
+  private l2DelayWet: GainNode | null = null;
+  private actionGain: GainNode | null = null;
+
+  // 128 BPM eighth-note step = 60 / 128 / 2 = 0.234375s (Level 2 driving action)
+  private static readonly L2_STEP_SEC = 60 / 128 / 2;
+  // 16-bar cycle at 8 eighth-notes/bar = 128 steps
+  private static readonly L2_CYCLE_STEPS = 128;
+  // Dark D-minor / Phrygian root progression (Hz): D2, A1, Bb1, C2
+  private static readonly L2_DRONE_ROOTS = [73.42, 55.0, 58.27, 65.41];
+  // Sparse haunting woodwind/horn motif (Hz, 0 = rest) across 128 eighth-note steps
+  private static readonly L2_MOTIF_STEPS: ReadonlyArray<{ step: number; freq: number; dur: number }> = [
+    { step: 0, freq: 293.66, dur: 1.6 },   // D4
+    { step: 6, freq: 349.23, dur: 1.1 },   // F4
+    { step: 10, freq: 329.63, dur: 1.4 },  // E4
+    { step: 16, freq: 261.63, dur: 1.8 },  // C4
+    { step: 24, freq: 293.66, dur: 2.0 },  // D4
+    { step: 36, freq: 220.0, dur: 1.4 },   // A3
+    { step: 42, freq: 233.08, dur: 1.2 },  // Bb3
+    { step: 48, freq: 220.0, dur: 1.5 },   // A3
+    { step: 56, freq: 196.0, dur: 1.8 },   // G3
+    { step: 68, freq: 349.23, dur: 1.4 },  // F4
+    { step: 74, freq: 329.63, dur: 1.1 },  // E4
+    { step: 80, freq: 293.66, dur: 1.6 },  // D4
+    { step: 88, freq: 233.08, dur: 1.4 },  // Bb3
+    { step: 96, freq: 220.0, dur: 2.2 },   // A3
+    { step: 112, freq: 261.63, dur: 1.2 }, // C4
+    { step: 118, freq: 293.66, dur: 2.0 }, // D4
+  ];
+
+  public setActionTrackLevel(levelId: string | null): void {
+    const target =
+      levelId === 'shattered-causeway' ||
+      levelId === 'split-merge-choke' ||
+      levelId === 'twin-branch-rejoin' ||
+      levelId === 'threefold-breach'
+        ? levelId
+        : null;
+    if (this.actionLevelId === target) return;
+    this.stopLevel2Music();
+    this.actionLevelId = target;
+    this.l2MusicActive = target !== null;
+    this.l2StepIndex = 0;
+    if (target && this.ctx && this.ctx.state === 'running' && !this.paused) {
+      this.startLevel2Scheduler();
+    }
+  }
+
+  public unlockActionMusic(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.l2MusicActive || this.paused) return;
+    if (this.l2SchedulerId === null) {
+      this.startLevel2Scheduler();
+    }
+  }
+
+  public setActionWaveIntensity(waveNumber: number): void {
+    this.l2WaveIntensity = Math.max(0.2, Math.min(1.0, 0.2 + (Math.max(1, waveNumber) - 1) * 0.09));
+  }
+
+  private actionLevelId: string | null = null;
+
+  public setLevel2MusicActive(active: boolean): void {
+    this.setActionTrackLevel(active ? 'shattered-causeway' : null);
+  }
+
+  public unlockLevel2Music(): void {
+    this.unlockActionMusic();
+  }
+
+  public setLevel2WaveIntensity(waveNumber: number): void {
+    this.setActionWaveIntensity(waveNumber);
+  }
+
+  private getActionGainMultiplier(): number {
+    if (this.actionLevelId === 'shattered-causeway') return 1.8; // +5.1 dB
+    if (
+      this.actionLevelId === 'split-merge-choke' ||
+      this.actionLevelId === 'twin-branch-rejoin' ||
+      this.actionLevelId === 'threefold-breach'
+    ) {
+      return 2.4; // +7.6 dB lift for Levels 3-5
+    }
+    return 1.0;
+  }
+
+  private ensureLevel2DelaySend(ctx: AudioContext): void {
+    if (!this.actionGain && this.musicBus) {
+      this.actionGain = ctx.createGain();
+      this.actionGain.gain.value = this.getActionGainMultiplier();
+      this.actionGain.connect(this.musicBus);
+    } else if (this.actionGain) {
+      this.actionGain.gain.setTargetAtTime(this.getActionGainMultiplier(), ctx.currentTime, 0.03);
+    }
+    if (this.l2DelayInput || !this.ambienceBus) return;
+    const input = ctx.createGain();
+    input.gain.value = 1.0;
+
+    const delayL = ctx.createDelay(1.0);
+    delayL.delayTime.value = 0.34;
+    const delayR = ctx.createDelay(1.0);
+    delayR.delayTime.value = 0.47;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 1400;
+
+    const feedback = ctx.createGain();
+    feedback.gain.value = 0.36;
+
+    const wet = ctx.createGain();
+    wet.gain.value = 0.32;
+
+    const merger = ctx.createChannelMerger(2);
+
+    input.connect(delayL);
+    input.connect(delayR);
+    delayL.connect(filter);
+    delayR.connect(filter);
+    filter.connect(feedback);
+    feedback.connect(delayL);
+    delayL.connect(merger, 0, 0);
+    delayR.connect(merger, 0, 1);
+    merger.connect(wet);
+    wet.connect(this.ambienceBus);
+
+    this.l2DelayInput = input;
+    this.l2DelayL = delayL;
+    this.l2DelayR = delayR;
+    this.l2DelayFilter = filter;
+    this.l2DelayFeedback = feedback;
+    this.l2DelayWet = wet;
+    this.l2TrackedNodes.add(merger);
+  }
+
+  private getActionStepDuration(): number {
+    switch (this.actionLevelId) {
+      case 'split-merge-choke':
+        return 60 / 116 / 2; // 116 BPM eighth-note
+      case 'twin-branch-rejoin':
+        return 60 / 124 / 4; // 124 BPM sixteenth-note
+      case 'threefold-breach':
+        return 60 / 132 / 4; // 132 BPM sixteenth-note
+      case 'shattered-causeway':
+      default:
+        return TolkienAudioEngine.L2_STEP_SEC; // 105 BPM eighth-note
+    }
+  }
+
+  private startLevel2Scheduler(): void {
+    if (typeof window === 'undefined' || !this.ctx || this.l2SchedulerId !== null) return;
+    this.ensureLevel2DelaySend(this.ctx);
+    this.l2NextStepTime = this.ctx.currentTime + 0.06;
+    this.l2SchedulerId = window.setInterval(() => {
+      if (!this.l2MusicActive || this.paused || !this.ctx || this.ctx.state !== 'running') return;
+      const horizon = this.ctx.currentTime + 0.12;
+      const stepDur = this.getActionStepDuration();
+      while (this.l2NextStepTime < horizon) {
+        this.scheduleLevel2Step(this.l2StepIndex, this.l2NextStepTime);
+        this.l2NextStepTime += stepDur;
+        this.l2StepIndex = (this.l2StepIndex + 1) % TolkienAudioEngine.L2_CYCLE_STEPS;
+      }
+    }, 25);
+  }
+
+  private stopLevel2Music(): void {
+    if (typeof window !== 'undefined' && this.l2SchedulerId !== null) {
+      window.clearInterval(this.l2SchedulerId);
+      this.l2SchedulerId = null;
+    }
+    for (const node of this.l2TrackedNodes) {
+      if ('stop' in node) {
+        this.safeStopAndDisconnect(node as AudioScheduledSourceNode);
+      } else {
+        this.safeDisconnect(node);
+      }
+    }
+    this.l2TrackedNodes.clear();
+    this.safeDisconnect(this.l2DelayInput);
+    this.safeDisconnect(this.l2DelayL);
+    this.safeDisconnect(this.l2DelayR);
+    this.safeDisconnect(this.l2DelayFilter);
+    this.safeDisconnect(this.l2DelayFeedback);
+    this.safeDisconnect(this.l2DelayWet);
+    this.safeDisconnect(this.actionGain);
+    this.l2DelayInput = null;
+    this.l2DelayL = null;
+    this.l2DelayR = null;
+    this.l2DelayFilter = null;
+    this.l2DelayFeedback = null;
+    this.l2DelayWet = null;
+    this.actionGain = null;
+    this.l2ActiveVoices = 0;
+  }
+
+  private scheduleLevel2Step(step: number, time: number): void {
+    if (!this.ctx || !this.musicBus) return;
+
+    if (this.actionLevelId === 'split-merge-choke') {
+      this.scheduleLevel3Step(this.ctx, step, time);
+      return;
+    }
+    if (this.actionLevelId === 'twin-branch-rejoin') {
+      this.scheduleLevel4Step(this.ctx, step, time);
+      return;
+    }
+    if (this.actionLevelId === 'threefold-breach') {
+      this.scheduleLevel5Step(this.ctx, step, time);
+      return;
+    }
+
+    // Level 2 (128 BPM, D Minor): driving 8th-note bass ostinato + punchy tom/kick + sharp staccato accents
+    const barRootIdx = Math.floor(step / 16) % TolkienAudioEngine.L2_DRONE_ROOTS.length;
+    const bassFreq = TolkienAudioEngine.L2_DRONE_ROOTS[barRootIdx] * (step % 4 === 2 ? 1.5 : 1.0);
+    this.spawnLevel2Pulse(this.ctx, time, bassFreq, step % 4 === 0);
+
+    // Punchy low-end kick/tom pitch-drop on strong beats & syncopated drive
+    if (step % 4 === 0 || step % 8 === 6) {
+      this.spawnActionTom(this.ctx, time, step % 4 === 0 ? 115 : 85);
+    }
+
+    // Sharp rhythmic brass/lead accents
+    const phraseStep = step % 32;
+    if (phraseStep === 0 || phraseStep === 6 || phraseStep === 12 || phraseStep === 16 || phraseStep === 22 || phraseStep === 28) {
+      const accentFreq = phraseStep === 6 || phraseStep === 22 ? 349.23 : phraseStep === 12 ? 329.63 : 293.66;
+      this.spawnActionBrass(this.ctx, time, accentFreq, 0.2, 0);
+    }
+  }
+
+  private spawnLevel2Drone(ctx: AudioContext, time: number, freq: number, dur: number): void {
+    if (!this.musicBus || this.l2ActiveVoices >= this.l2MaxVoices) return;
+    this.l2ActiveVoices++;
+
+    const oscSaw = ctx.createOscillator();
+    oscSaw.type = 'sawtooth';
+    oscSaw.frequency.setValueAtTime(freq, time);
+
+    const oscTri = ctx.createOscillator();
+    oscTri.type = 'triangle';
+    oscTri.frequency.setValueAtTime(freq * 0.5, time);
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(180 + this.l2WaveIntensity * 120, time);
+    filter.Q.value = 1.2;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, time);
+    gain.gain.linearRampToValueAtTime(0.14, time + 0.8);
+    gain.gain.setValueAtTime(0.14, time + Math.max(0.9, dur - 1.0));
+    gain.gain.exponentialRampToValueAtTime(0.0001, time + dur);
+
+    oscSaw.connect(filter);
+    oscTri.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.actionGain ?? this.musicBus);
+    if (this.l2DelayInput) gain.connect(this.l2DelayInput);
+
+    this.l2TrackedNodes.add(oscSaw);
+    this.l2TrackedNodes.add(oscTri);
+    this.l2TrackedNodes.add(filter);
+    this.l2TrackedNodes.add(gain);
+
+    oscSaw.start(time);
+    oscTri.start(time);
+    oscSaw.stop(time + dur + 0.04);
+    oscTri.stop(time + dur + 0.04);
+    oscSaw.onended = () => {
+      this.l2ActiveVoices = Math.max(0, this.l2ActiveVoices - 1);
+      this.l2TrackedNodes.delete(oscSaw);
+      this.l2TrackedNodes.delete(oscTri);
+      this.l2TrackedNodes.delete(filter);
+      this.l2TrackedNodes.delete(gain);
+      this.safeDisconnect(oscSaw);
+      this.safeDisconnect(oscTri);
+      this.safeDisconnect(filter);
+      this.safeDisconnect(gain);
+    };
+  }
+
+  private spawnLevel2Lead(ctx: AudioContext, time: number, freq: number, dur: number): void {
+    if (!this.musicBus || this.l2ActiveVoices >= this.l2MaxVoices) return;
+    this.l2ActiveVoices++;
+
+    const oscSine = ctx.createOscillator();
+    oscSine.type = 'sine';
+    oscSine.frequency.setValueAtTime(freq, time);
+
+    const oscTri = ctx.createOscillator();
+    oscTri.type = 'triangle';
+    oscTri.frequency.setValueAtTime(freq, time);
+
+    const vibrato = ctx.createOscillator();
+    vibrato.type = 'sine';
+    vibrato.frequency.setValueAtTime(4.8, time);
+    const vibGain = ctx.createGain();
+    vibGain.gain.setValueAtTime(2.2, time);
+    vibrato.connect(vibGain);
+    vibGain.connect(oscSine.frequency);
+    vibGain.connect(oscTri.frequency);
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(freq * 1.4, time);
+    filter.Q.value = 1.4;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, time);
+    gain.gain.linearRampToValueAtTime(0.11, time + 0.14);
+    gain.gain.setValueAtTime(0.09, time + Math.max(0.2, dur - 0.35));
+    gain.gain.exponentialRampToValueAtTime(0.0001, time + dur);
+
+    oscSine.connect(filter);
+    oscTri.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.actionGain ?? this.musicBus);
+    if (this.l2DelayInput) gain.connect(this.l2DelayInput);
+
+    this.l2TrackedNodes.add(oscSine);
+    this.l2TrackedNodes.add(oscTri);
+    this.l2TrackedNodes.add(vibrato);
+    this.l2TrackedNodes.add(vibGain);
+    this.l2TrackedNodes.add(filter);
+    this.l2TrackedNodes.add(gain);
+
+    oscSine.start(time);
+    oscTri.start(time);
+    vibrato.start(time);
+    oscSine.stop(time + dur + 0.04);
+    oscTri.stop(time + dur + 0.04);
+    vibrato.stop(time + dur + 0.04);
+    oscSine.onended = () => {
+      this.l2ActiveVoices = Math.max(0, this.l2ActiveVoices - 1);
+      this.l2TrackedNodes.delete(oscSine);
+      this.l2TrackedNodes.delete(oscTri);
+      this.l2TrackedNodes.delete(vibrato);
+      this.l2TrackedNodes.delete(vibGain);
+      this.l2TrackedNodes.delete(filter);
+      this.l2TrackedNodes.delete(gain);
+      this.safeDisconnect(oscSine);
+      this.safeDisconnect(oscTri);
+      this.safeDisconnect(vibrato);
+      this.safeDisconnect(vibGain);
+      this.safeDisconnect(filter);
+      this.safeDisconnect(gain);
+    };
+  }
+
+  private spawnLevel2Pulse(ctx: AudioContext, time: number, freq: number, accented: boolean): void {
+    if (!this.musicBus || this.l2ActiveVoices >= this.l2MaxVoices) return;
+    this.l2ActiveVoices++;
+
+    const dur = 0.13;
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(freq, time);
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    const cutoff = 220 + this.l2WaveIntensity * 520;
+    filter.frequency.setValueAtTime(cutoff, time);
+    filter.frequency.exponentialRampToValueAtTime(140, time + dur);
+    filter.Q.value = 1.1;
+
+    const peak = (accented ? 0.065 : 0.04) * this.l2WaveIntensity;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, time);
+    gain.gain.linearRampToValueAtTime(peak, time + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, time + dur);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.actionGain ?? this.musicBus);
+    if (this.l2DelayInput) gain.connect(this.l2DelayInput);
+
+    this.l2TrackedNodes.add(osc);
+    this.l2TrackedNodes.add(filter);
+    this.l2TrackedNodes.add(gain);
+
+    osc.start(time);
+    osc.stop(time + dur + 0.02);
+    osc.onended = () => {
+      this.l2ActiveVoices = Math.max(0, this.l2ActiveVoices - 1);
+      this.l2TrackedNodes.delete(osc);
+      this.l2TrackedNodes.delete(filter);
+      this.l2TrackedNodes.delete(gain);
+      this.safeDisconnect(osc);
+      this.safeDisconnect(filter);
+      this.safeDisconnect(gain);
+    };
+  }
+
+  // Level 3: Tactical Escalation (116 BPM, D Minor, 8th-note steps)
+  private static readonly L3_BASS = [73.42, 73.42, 87.31, 73.42, 65.41, 73.42, 58.27, 65.41]; // D2, F2, C2, Bb1
+  private static readonly L3_BRASS: ReadonlyArray<{ step: number; freq: number; dur: number }> = [
+    { step: 0, freq: 293.66, dur: 0.24 },
+    { step: 3, freq: 349.23, dur: 0.22 },
+    { step: 8, freq: 329.63, dur: 0.26 },
+    { step: 14, freq: 261.63, dur: 0.22 },
+    { step: 16, freq: 293.66, dur: 0.28 },
+    { step: 22, freq: 233.08, dur: 0.24 },
+    { step: 26, freq: 261.63, dur: 0.24 },
+    { step: 30, freq: 220.0, dur: 0.3 },
+  ];
+
+  // Level 4: Twin-Front Skirmish (124 BPM, E Minor, 16th-note steps)
+  private static readonly L4_ARP = [164.81, 196.0, 246.94, 329.63, 246.94, 196.0, 293.66, 246.94]; // E3, G3, B3, E4, D4
+  private static readonly L4_LEAD: ReadonlyArray<{ step: number; freq: number; dur: number }> = [
+    { step: 0, freq: 659.25, dur: 0.55 },
+    { step: 12, freq: 587.33, dur: 0.45 },
+    { step: 20, freq: 493.88, dur: 0.6 },
+    { step: 32, freq: 523.25, dur: 0.55 },
+    { step: 44, freq: 493.88, dur: 0.45 },
+    { step: 52, freq: 392.0, dur: 0.7 },
+  ];
+
+  // Level 5: Final Breach (132 BPM, C Minor, 16th-note steps)
+  private static readonly L5_MOTOR = [65.41, 65.41, 77.78, 65.41, 98.0, 65.41, 58.27, 65.41]; // C2, Eb2, G2, Bb1
+  private static readonly L5_ANTHEM: ReadonlyArray<{ step: number; freq: number; dur: number }> = [
+    { step: 0, freq: 261.63, dur: 1.1 },
+    { step: 16, freq: 311.13, dur: 0.9 },
+    { step: 28, freq: 293.66, dur: 0.8 },
+    { step: 36, freq: 392.0, dur: 1.2 },
+    { step: 52, freq: 349.23, dur: 0.9 },
+    { step: 64, freq: 311.13, dur: 1.1 },
+    { step: 80, freq: 293.66, dur: 0.9 },
+    { step: 96, freq: 261.63, dur: 1.4 },
+  ];
+
+  private scheduleLevel3Step(ctx: AudioContext, step: number, time: number): void {
+    const bassFreq = TolkienAudioEngine.L3_BASS[step % TolkienAudioEngine.L3_BASS.length];
+    this.spawnLevel2Pulse(ctx, time, bassFreq, step % 4 === 0);
+
+    // Syncopated tom pitch-drop percussion
+    if (step % 8 === 0 || step % 8 === 3 || step % 8 === 6) {
+      this.spawnActionTom(ctx, time, step % 8 === 0 ? 110 : 88);
+    }
+
+    // Staccato brass intervals (32-step phrase)
+    const phraseStep = step % 32;
+    for (let i = 0; i < TolkienAudioEngine.L3_BRASS.length; i++) {
+      const n = TolkienAudioEngine.L3_BRASS[i];
+      if (n.step === phraseStep) {
+        this.spawnActionBrass(ctx, time, n.freq, n.dur, 0);
+        break;
+      }
+    }
+  }
+
+  private scheduleLevel4Step(ctx: AudioContext, step: number, time: number): void {
+    // Sustained low E2 cello/bass pedal every 32 steps
+    if (step % 32 === 0) {
+      this.spawnLevel2Drone(ctx, time, 82.41, this.getActionStepDuration() * 31.5);
+    }
+
+    // Interlocking 16th-note stereo-panned arpeggio
+    const arpFreq = TolkienAudioEngine.L4_ARP[step % TolkienAudioEngine.L4_ARP.length];
+    const pan = step % 2 === 0 ? -0.45 : 0.45;
+    this.spawnActionArp(ctx, time, arpFreq, pan);
+
+    // Woodwind/plucked counterpoint
+    const phraseStep = step % 64;
+    for (let i = 0; i < TolkienAudioEngine.L4_LEAD.length; i++) {
+      const n = TolkienAudioEngine.L4_LEAD[i];
+      if (n.step === phraseStep) {
+        this.spawnLevel2Lead(ctx, time, n.freq, n.dur);
+        break;
+      }
+    }
+  }
+
+  private scheduleLevel5Step(ctx: AudioContext, step: number, time: number): void {
+    // Heavy sub-bass downbeat hits
+    if (step % 16 === 0 || step % 16 === 10) {
+      this.spawnActionSubHit(ctx, time, 55.0);
+    }
+
+    // Relentless 8th/16th industrial-fantasy motor
+    if (step % 2 === 0 || this.l2WaveIntensity > 0.45) {
+      const motorFreq = TolkienAudioEngine.L5_MOTOR[Math.floor(step / 2) % TolkienAudioEngine.L5_MOTOR.length];
+      this.spawnLevel2Pulse(ctx, time, motorFreq, step % 4 === 0);
+    }
+
+    // Broad minor-key horn/string anthem
+    const phraseStep = step % 128;
+    for (let i = 0; i < TolkienAudioEngine.L5_ANTHEM.length; i++) {
+      const n = TolkienAudioEngine.L5_ANTHEM[i];
+      if (n.step === phraseStep) {
+        this.spawnActionBrass(ctx, time, n.freq, n.dur, 0.15);
+        break;
+      }
+    }
+  }
+
+  private spawnActionBrass(ctx: AudioContext, time: number, freq: number, dur: number, pan: number): void {
+    if (!this.musicBus || this.l2ActiveVoices >= this.l2MaxVoices) return;
+    this.l2ActiveVoices++;
+
+    const osc1 = ctx.createOscillator();
+    osc1.type = 'sawtooth';
+    osc1.frequency.setValueAtTime(freq, time);
+
+    const osc2 = ctx.createOscillator();
+    osc2.type = 'sawtooth';
+    osc2.frequency.setValueAtTime(freq * 1.005, time);
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(freq * 1.8, time);
+    filter.frequency.exponentialRampToValueAtTime(freq * 1.1, time + dur);
+    filter.Q.value = 1.6;
+
+    const gain = ctx.createGain();
+    const peak = 0.085 + this.l2WaveIntensity * 0.05;
+    gain.gain.setValueAtTime(0.0001, time);
+    gain.gain.linearRampToValueAtTime(peak, time + 0.025);
+    gain.gain.exponentialRampToValueAtTime(0.0001, time + dur);
+
+    const panner = ctx.createStereoPanner();
+    panner.pan.setValueAtTime(pan, time);
+
+    osc1.connect(filter);
+    osc2.connect(filter);
+    filter.connect(gain);
+    gain.connect(panner);
+    panner.connect(this.actionGain ?? this.musicBus);
+    if (this.l2DelayInput) panner.connect(this.l2DelayInput);
+
+    this.l2TrackedNodes.add(osc1);
+    this.l2TrackedNodes.add(osc2);
+    this.l2TrackedNodes.add(filter);
+    this.l2TrackedNodes.add(gain);
+    this.l2TrackedNodes.add(panner);
+
+    osc1.start(time);
+    osc2.start(time);
+    osc1.stop(time + dur + 0.03);
+    osc2.stop(time + dur + 0.03);
+    osc1.onended = () => {
+      this.l2ActiveVoices = Math.max(0, this.l2ActiveVoices - 1);
+      this.l2TrackedNodes.delete(osc1);
+      this.l2TrackedNodes.delete(osc2);
+      this.l2TrackedNodes.delete(filter);
+      this.l2TrackedNodes.delete(gain);
+      this.l2TrackedNodes.delete(panner);
+      this.safeDisconnect(osc1);
+      this.safeDisconnect(osc2);
+      this.safeDisconnect(filter);
+      this.safeDisconnect(gain);
+      this.safeDisconnect(panner);
+    };
+  }
+
+  private spawnActionTom(ctx: AudioContext, time: number, startFreq: number): void {
+    if (!this.musicBus || this.l2ActiveVoices >= this.l2MaxVoices) return;
+    this.l2ActiveVoices++;
+
+    const dur = 0.18;
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(startFreq, time);
+    osc.frequency.exponentialRampToValueAtTime(42, time + dur);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, time);
+    gain.gain.linearRampToValueAtTime(0.11, time + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.0001, time + dur);
+
+    osc.connect(gain);
+    gain.connect(this.actionGain ?? this.musicBus);
+
+    this.l2TrackedNodes.add(osc);
+    this.l2TrackedNodes.add(gain);
+
+    osc.start(time);
+    osc.stop(time + dur + 0.02);
+    osc.onended = () => {
+      this.l2ActiveVoices = Math.max(0, this.l2ActiveVoices - 1);
+      this.l2TrackedNodes.delete(osc);
+      this.l2TrackedNodes.delete(gain);
+      this.safeDisconnect(osc);
+      this.safeDisconnect(gain);
+    };
+  }
+
+  private spawnActionArp(ctx: AudioContext, time: number, freq: number, pan: number): void {
+    if (!this.musicBus || this.l2ActiveVoices >= this.l2MaxVoices) return;
+    this.l2ActiveVoices++;
+
+    const dur = 0.11;
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(freq, time);
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(900 + this.l2WaveIntensity * 1200, time);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, time);
+    gain.gain.linearRampToValueAtTime(0.06, time + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0001, time + dur);
+
+    const panner = ctx.createStereoPanner();
+    panner.pan.setValueAtTime(pan, time);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(panner);
+    panner.connect(this.actionGain ?? this.musicBus);
+    if (this.l2DelayInput) panner.connect(this.l2DelayInput);
+
+    this.l2TrackedNodes.add(osc);
+    this.l2TrackedNodes.add(filter);
+    this.l2TrackedNodes.add(gain);
+    this.l2TrackedNodes.add(panner);
+
+    osc.start(time);
+    osc.stop(time + dur + 0.02);
+    osc.onended = () => {
+      this.l2ActiveVoices = Math.max(0, this.l2ActiveVoices - 1);
+      this.l2TrackedNodes.delete(osc);
+      this.l2TrackedNodes.delete(filter);
+      this.l2TrackedNodes.delete(gain);
+      this.l2TrackedNodes.delete(panner);
+      this.safeDisconnect(osc);
+      this.safeDisconnect(filter);
+      this.safeDisconnect(gain);
+      this.safeDisconnect(panner);
+    };
+  }
+
+  private spawnActionSubHit(ctx: AudioContext, time: number, freq: number): void {
+    if (!this.musicBus || this.l2ActiveVoices >= this.l2MaxVoices) return;
+    this.l2ActiveVoices++;
+
+    const dur = 0.35;
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq * 1.4, time);
+    osc.frequency.exponentialRampToValueAtTime(freq * 0.65, time + dur);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, time);
+    gain.gain.linearRampToValueAtTime(0.16, time + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, time + dur);
+
+    osc.connect(gain);
+    gain.connect(this.actionGain ?? this.musicBus);
+
+    this.l2TrackedNodes.add(osc);
+    this.l2TrackedNodes.add(gain);
+
+    osc.start(time);
+    osc.stop(time + dur + 0.02);
+    osc.onended = () => {
+      this.l2ActiveVoices = Math.max(0, this.l2ActiveVoices - 1);
+      this.l2TrackedNodes.delete(osc);
+      this.l2TrackedNodes.delete(gain);
+      this.safeDisconnect(osc);
+      this.safeDisconnect(gain);
+    };
+  }
+
   public dispose(): void {
+    this.l2MusicActive = false;
+    this.stopLevel2Music();
     this.detachVisibilityListener();
 
     if (typeof window !== 'undefined' && this.hornTimer !== null) {
