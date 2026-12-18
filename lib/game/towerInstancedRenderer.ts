@@ -42,6 +42,8 @@ interface TowerBucket {
   releasePitch: number;
   restZ: number;
   recoilZ: number;
+  barrelTipZ: number;
+  barrelLocalY: number;
 }
 
 const BUCKET_CAPACITY = 16;
@@ -294,6 +296,11 @@ export class TowerInstancedRenderer {
     const releasePitch = (rig.pitchGroup.userData.releasePitch as number | undefined) ?? restPitch;
     const restZ = (rig.pitchGroup.userData.restZ as number | undefined) ?? rig.pitchGroup.position.z;
     const recoilZ = (rig.pitchGroup.userData.recoilZ as number | undefined) ?? restZ;
+    const tierScale = clampedTier === 1 ? 1.0 : clampedTier === 2 ? 1.12 : 1.22;
+    const barrelTipZ =
+      archetype === TowerArchetype.IronwoodBallista ? 0.88 * tierScale + 0.13 : 0;
+    const barrelLocalY =
+      archetype === TowerArchetype.IronwoodBallista ? 0.09 : 0;
 
     const bucket: TowerBucket = {
       key,
@@ -313,6 +320,8 @@ export class TowerInstancedRenderer {
       releasePitch,
       restZ,
       recoilZ,
+      barrelTipZ,
+      barrelLocalY,
     };
 
     rig.dispose();
@@ -384,14 +393,16 @@ export class TowerInstancedRenderer {
           s.pitch +
           (bucket.releasePitch - bucket.restPitch) * Math.max(0, Math.min(1, s.recoil));
         const localZ =
-          bucket.restZ + (bucket.recoilZ - bucket.restZ) * Math.max(0, Math.min(1, s.recoil));
+          bucket.barrelTipZ -
+          0.38 +
+          (bucket.recoilZ - bucket.restZ) * Math.max(0, Math.min(1, s.recoil));
         for (let sideIndex = 0; sideIndex < 2; sideIndex++) {
           const side = sideIndex === 0 ? -1 : 1;
           const barrelRecoil = s.barrelSide === side ? s.recoil * 0.16 : 0;
           _localPos.set(
             bucket.pitchOffset.x + side * 0.15,
-            bucket.pitchOffset.y + 0.08,
-            localZ + 0.58 - barrelRecoil,
+            bucket.pitchOffset.y + bucket.barrelLocalY,
+            localZ - barrelRecoil,
           );
           _localEuler.set(localPitch, 0, 0, 'XYZ');
           _localQuat.setFromEuler(_localEuler);

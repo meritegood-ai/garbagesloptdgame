@@ -18,7 +18,7 @@ export interface PbrMaterialSet {
 export const TOWER_ATLAS_TILE_SIZE = 512;
 export const TOWER_ATLAS_COLUMNS = 3;
 export const TOWER_ATLAS_ROWS = 2;
-export const TOWER_ATLAS_GUTTER = 4;
+export const TOWER_ATLAS_GUTTER = 10;
 export const TOWER_ATLAS_TILE = {
   ashlar: 0,
   granite: 1,
@@ -538,6 +538,13 @@ export function getTolkienPbrMaterials(texSize: number, maxAnisotropy: number): 
       fillWrappedRect(ctx, s, rand() * s, 0, (2 + rand() * 5) * scale, s);
     }
 
+    // Small weathered micro-pits catch light along block bevels and mortar breaks.
+    for (let i = 0; i < 460; i++) {
+      const r = (0.7 + rand() * 2.6) * scale;
+      ctx.fillStyle = rand() > 0.62 ? 'rgba(18, 22, 24, 0.34)' : 'rgba(238, 242, 244, 0.22)';
+      fillWrappedArc(ctx, s, rand() * s, rand() * s, r);
+    }
+
     // Damp moss stains along mortar seams
     for (let i = 0; i < 140; i++) {
       const x = rand() * s;
@@ -570,6 +577,11 @@ export function getTolkienPbrMaterials(texSize: number, maxAnisotropy: number): 
         ctx.fillStyle = 'rgb(236,236,236)';
         ctx.fillRect(bx, by, bw, Math.max(1.5, 2.2 * scale));
       }
+    }
+    for (let i = 0; i < 520; i++) {
+      const v = rand() > 0.55 ? 210 + Math.floor(rand() * 30) : 42 + Math.floor(rand() * 44);
+      ctx.fillStyle = `rgb(${v},${v},${v})`;
+      fillWrappedArc(ctx, s, rand() * s, rand() * s, (0.8 + rand() * 2.8) * scale);
     }
   });
   const ashlarRough = makeCanvasTexture(texSize, THREE.NoColorSpace, aniso, 2, 2, (ctx, s) => {
@@ -1277,16 +1289,16 @@ export function getTolkienPbrMaterials(texSize: number, maxAnisotropy: number): 
     map: makeTowerAtlasTexture(aniso, THREE.SRGBColorSpace, towerMaps, '#ffffff'),
     roughnessMap: makeTowerAtlasTexture(aniso, THREE.NoColorSpace, towerRoughnessMaps, '#dedede'),
     bumpMap: makeTowerAtlasTexture(aniso, THREE.NoColorSpace, towerBumpMaps, '#808080'),
-    bumpScale: 0.045,
+    bumpScale: 0.055,
     metalnessMap: makeTowerAtlasTexture(
       aniso,
       THREE.NoColorSpace,
       [null, null, null, null, null, null],
       '#000000',
-      [12, 12, 8, 184, 198, 0],
+      [10, 10, 6, 210, 220, 0],
     ),
-    roughness: 0.78,
-    metalness: 0.72,
+    roughness: 0.82,
+    metalness: 0.82,
     vertexColors: true,
   });
 

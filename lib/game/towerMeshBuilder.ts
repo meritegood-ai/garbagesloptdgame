@@ -217,6 +217,11 @@ function addTowerFoundation(
 ): void {
   const hardware = tier >= 3 && branch === TowerBranch.PathA ? pbr.burnishedBrass : pbr.orcIron;
 
+  // Subterranean masonry skirt (y <= 0) so towers never float on sloped/elevated plinths
+  batch.add(
+    pbr.granite,
+    cyl(1.06, 1.14, 0.24, 8, { y: -0.10, ry: Math.PI / 8 }),
+  );
   batch.add(
     pbr.ashlar,
     cyl(0.96, 1.08, 0.22, 8, { y: 0.02, ry: Math.PI / 8 }),
@@ -233,6 +238,24 @@ function addTowerFoundation(
     pbr.orcIron,
     torus(0.92, 0.032, 6, 16, { y: 0.25, rx: Math.PI / 2 }),
   );
+
+  // Every tier gets a stepped, subterranean corner buttress profile; higher tiers add mass.
+  for (let i = 0; i < 4; i++) {
+    const angle = (i * Math.PI) / 2 + Math.PI / 4;
+    const bx = Math.cos(angle) * 0.78;
+    const bz = Math.sin(angle) * 0.78;
+    const buttressH = tier >= 3 ? 0.72 : tier >= 2 ? 0.60 : 0.48;
+    const buttressW = tier >= 3 ? 0.26 : tier >= 2 ? 0.22 : 0.18;
+    batch.add(
+      pbr.ashlar,
+      box(buttressW, buttressH, buttressW, {
+        x: bx,
+        y: buttressH * 0.5,
+        z: bz,
+        ry: -angle + Math.PI / 2,
+      }),
+    );
+  }
 
   if (tier >= 2) {
     const braceSize = tier >= 3 ? 0.24 : 0.20;
