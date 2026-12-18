@@ -24,6 +24,7 @@ export interface TolkienSkinConfig {
   keyColor: number;
   hemiSky: number;
   hemiGround: number;
+  environmentIntensity: number;
 }
 
 export const TOLKIEN_SKINS: Record<TolkienSkinId, TolkienSkinConfig> = {
@@ -43,6 +44,7 @@ export const TOLKIEN_SKINS: Record<TolkienSkinId, TolkienSkinConfig> = {
     keyColor: 0xfff0d4,
     hemiSky: 0x9cb4c9,
     hemiGround: 0x3b352c,
+    environmentIntensity: 0.68,
   },
   'lothlorien-vale': {
     id: 'lothlorien-vale',
@@ -60,6 +62,7 @@ export const TOLKIEN_SKINS: Record<TolkienSkinId, TolkienSkinConfig> = {
     keyColor: 0xffe8b8,
     hemiSky: 0xb8d4c2,
     hemiGround: 0x47422c,
+    environmentIntensity: 0.72,
   },
   'khazad-hold': {
     id: 'khazad-hold',
@@ -77,6 +80,7 @@ export const TOLKIEN_SKINS: Record<TolkienSkinId, TolkienSkinConfig> = {
     keyColor: 0xffd2a1,
     hemiSky: 0x8a95a8,
     hemiGround: 0x3d2e24,
+    environmentIntensity: 0.58,
   },
   'ashlands-front': {
     id: 'ashlands-front',
@@ -94,6 +98,7 @@ export const TOLKIEN_SKINS: Record<TolkienSkinId, TolkienSkinConfig> = {
     keyColor: 0xe8bfa0,
     hemiSky: 0x968578,
     hemiGround: 0x2b231e,
+    environmentIntensity: 0.55,
   },
 };
 
@@ -122,6 +127,7 @@ export function applyTolkienSkin(
   if (scene.fog instanceof THREE.FogExp2) {
     scene.fog.color.setHex(skin.fogHex);
   }
+  scene.environmentIntensity = skin.environmentIntensity;
   if (keyLight) keyLight.color.setHex(skin.keyColor);
   if (hemiLight) {
     hemiLight.color.setHex(skin.hemiSky);

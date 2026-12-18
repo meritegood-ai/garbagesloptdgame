@@ -4,11 +4,24 @@ export type QualityPreset = 'High' | 'Ultra' | 'Laptop-Safe';
 export const SHADOW_MAP_SIZE = 2048;
 export const PBR_TEX_SIZE = 1024;
 export const MAX_DPR = 1.5;
-export const TONE_MAPPING_EXPOSURE = 1.08;
-export const FOG_DENSITY = 0.0115;
-export const KEY_LIGHT_INTENSITY = 2.1;
-export const HEMI_INTENSITY = 0.68;
-export const ENV_INTENSITY = 0.75;
+export const TONE_MAPPING_EXPOSURE = 1.0;
+export const FOG_DENSITY_SCALE = 0.82;
+export const KEY_LIGHT_INTENSITY = 2.0;
+export const HEMI_INTENSITY = 0.62;
+export const ENV_INTENSITY = 0.68;
+export const SHADOW_FRUSTUM = {
+  left: -24,
+  right: 24,
+  top: 20,
+  bottom: -20,
+  near: 2,
+  far: 72,
+} as const;
+export const SHADOW_BIAS = -0.00035;
+export const SHADOW_NORMAL_BIAS = 0.025;
+export const BLOOM_STRENGTH = 0.08;
+export const BLOOM_THRESHOLD = 0.92;
+export const BLOOM_RADIUS_PIXELS = 2;
 export const MAX_ACTIVE_RAGDOLLS = 8;
 
 export interface QualityPresetConfig {

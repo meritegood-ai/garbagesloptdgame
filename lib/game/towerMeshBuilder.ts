@@ -209,6 +209,74 @@ class GroupBatcher {
   }
 }
 
+function addTowerFoundation(
+  batch: GroupBatcher,
+  pbr: ReturnType<typeof getTolkienPbrMaterials>,
+  tier: number,
+  branch: TowerBranch,
+): void {
+  const hardware = tier >= 3 && branch === TowerBranch.PathA ? pbr.burnishedBrass : pbr.orcIron;
+
+  batch.add(
+    pbr.ashlar,
+    cyl(0.96, 1.08, 0.22, 8, { y: 0.02, ry: Math.PI / 8 }),
+  );
+  batch.add(
+    pbr.ashlar,
+    cyl(0.86, 0.98, 0.14, 8, { y: 0.20, ry: Math.PI / 8 }),
+  );
+  batch.add(
+    pbr.ashlar,
+    cyl(0.76, 0.86, 0.12, 8, { y: 0.33, ry: Math.PI / 8 }),
+  );
+  batch.add(
+    pbr.orcIron,
+    torus(0.92, 0.032, 6, 16, { y: 0.25, rx: Math.PI / 2 }),
+  );
+
+  if (tier >= 2) {
+    const braceSize = tier >= 3 ? 0.24 : 0.20;
+    for (let i = 0; i < 4; i++) {
+      const angle = (i * Math.PI) / 2 + Math.PI / 4;
+      const x = Math.cos(angle) * 0.70;
+      const z = Math.sin(angle) * 0.70;
+      batch.add(
+        pbr.ashlar,
+        box(braceSize, 0.58, braceSize, {
+          x,
+          y: 0.38,
+          z,
+          ry: -angle + Math.PI / 2,
+        }),
+      );
+      if (tier >= 3) {
+        batch.add(
+          hardware,
+          box(0.26, 0.12, 0.28, {
+            x,
+            y: 0.65,
+            z,
+            ry: -angle + Math.PI / 2,
+          }),
+        );
+      }
+    }
+  }
+
+  const rivetMaterial = tier >= 3 ? hardware : pbr.orcIron;
+  for (let i = 0; i < 8; i++) {
+    const angle = (i * Math.PI) / 4;
+    batch.add(
+      rivetMaterial,
+      sphere(0.038, 8, 6, {
+        x: Math.cos(angle) * 0.94,
+        y: 0.25,
+        z: Math.sin(angle) * 0.94,
+      }),
+    );
+  }
+}
+
 export function buildArticulatedTolkienTower(
   archetype: TowerArchetype,
   tier: number,
@@ -262,6 +330,7 @@ export function buildArticulatedTolkienTower(
     const shaftH = 1.42 * tierScale;
     const galleryY = plinthH + shaftH;
     const roofBaseY = galleryY + 0.88;
+    addTowerFoundation(baseBatch, pbr, clampedTier, branch);
 
     // 1. baseGroup — Slender pale carved stone shaft, arched embrasures, curved timber spire ribs & silver-slate roof
     baseBatch.add(pbr.ashlar, cyl(0.76, 0.86, plinthH, 8, { y: plinthH * 0.5, ry: Math.PI / 8 }));
@@ -481,11 +550,12 @@ export function buildArticulatedTolkienTower(
       );
     }
 
-    muzzleOffset.set(0, yawY + 0.36, 0.72);
+    muzzleOffset.set(0, yawY + 0.36, 0.81);
   } else if (archetype === TowerArchetype.FrostRuneCairn) {
     const tierScale = clampedTier === 1 ? 1.0 : clampedTier === 2 ? 1.14 : 1.28;
     const baseH = 0.28;
     const monolithH = 1.38 * tierScale;
+    addTowerFoundation(baseBatch, pbr, clampedTier, branch);
 
     // 1. baseGroup — Grounded mountain granite foundation, stacked monolith stones, iron binding bands & frost-encrusted capstones (NO floating crystals)
     baseBatch.add(pbr.granite, cyl(0.80, 0.90, baseH, 8, { y: baseH * 0.5, ry: Math.PI / 8 }));
@@ -658,11 +728,12 @@ export function buildArticulatedTolkienTower(
       }
     }
 
-    muzzleOffset.set(0, baseH + 0.9, 0);
+    muzzleOffset.set(0, capY + 0.42, 0);
   } else if (archetype === TowerArchetype.DwarvenTrebuchet) {
     const tierScale = clampedTier === 1 ? 1.0 : clampedTier === 2 ? 1.12 : 1.24;
     const baseTopY = clampedTier === 1 ? 0.44 : clampedTier === 2 ? 0.56 : 0.68;
     const axleY = 0.94 * tierScale;
+    addTowerFoundation(baseBatch, pbr, clampedTier, branch);
 
     // 1. baseGroup — Heavy beveled Khazad geometric stonework base
     const lowerH = baseTopY * 0.62;
@@ -826,10 +897,11 @@ export function buildArticulatedTolkienTower(
       );
     }
 
-    muzzleOffset.set(0, baseTopY + axleY + 0.72, 0.20);
+    muzzleOffset.set(0, baseTopY + axleY + 0.22, payloadZ);
   } else if (archetype === TowerArchetype.IronwoodBallista) {
     const tierScale = clampedTier === 1 ? 1.0 : clampedTier === 2 ? 1.12 : 1.22;
     const baseTopY = clampedTier === 1 ? 0.56 : clampedTier === 2 ? 0.72 : 0.86;
+    addTowerFoundation(baseBatch, pbr, clampedTier, branch);
 
     // 1. baseGroup — Gondorian ashlar stone drum & buttresses
     baseBatch.add(pbr.ashlar, cyl(0.84, 0.90, 0.18, 8, { y: 0.09, ry: Math.PI / 8 }));
@@ -990,7 +1062,7 @@ export function buildArticulatedTolkienTower(
       );
     }
 
-    muzzleOffset.set(0, baseTopY + 0.47, 0.98 * tierScale);
+    muzzleOffset.set(0, baseTopY + 0.47, 0.04 + 0.88 * tierScale + 0.13);
   } else {
     // WizardsBeacon — Austere stepped stone tower topped with wrought-iron brazier cradle & warm-white/amber arcane hearth flame
     const tierScale = clampedTier === 1 ? 1.0 : clampedTier === 2 ? 1.14 : 1.28;
@@ -999,6 +1071,7 @@ export function buildArticulatedTolkienTower(
     const step3H = 0.54 * tierScale;
     const corniceY = step1H + step2H + step3H;
     const brazierY = corniceY + 0.14;
+    addTowerFoundation(baseBatch, pbr, clampedTier, branch);
 
     // 1. baseGroup — Austere stepped Gondorian watch-beacon stonework + wrought-iron brazier cradle
     baseBatch.add(pbr.ashlar, cyl(0.84, 0.92, step1H, 8, { y: step1H * 0.5, ry: Math.PI / 8 }));
@@ -1178,7 +1251,7 @@ export function buildArticulatedTolkienTower(
       );
     }
 
-    muzzleOffset.set(0, brazierY + 0.56, 0);
+    muzzleOffset.set(0, brazierY + 0.34 + 0.59 * tierScale, 0);
   }
 
   baseBatch.flush(baseGroup, trackGeo);

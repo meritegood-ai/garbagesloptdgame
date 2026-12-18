@@ -971,12 +971,28 @@ function buildNaturalPerimeter(parent: THREE.Object3D): void {
 }
 
 // Composite Procedural 3D Tower Builder delegating to Articulated Tolkien Tower Architect
+export interface TowerMuzzlePose {
+  localOffset: THREE.Vector3;
+  pitchOffset: THREE.Vector3;
+  yawPivotY: number;
+  restPitch: number;
+  releasePitch: number;
+  restZ: number;
+  recoilZ: number;
+}
+
 export function createTowerMesh(
   archetype: TowerArchetype,
   tier: 1 | 2 | 3,
   branch: TowerBranch,
   maxAnisotropy = 8,
-): { root: THREE.Group; turret: THREE.Group; muzzleOffset: THREE.Vector3; hitMesh: THREE.Mesh } {
+): {
+  root: THREE.Group;
+  turret: THREE.Group;
+  muzzleOffset: THREE.Vector3;
+  muzzlePose: TowerMuzzlePose;
+  hitMesh: THREE.Mesh;
+} {
   const rig = buildArticulatedTolkienTower(archetype, tier, branch, maxAnisotropy);
 
   // Invisible full-height raycast collider on layer 3 so hovering/clicking any part of the 3D tower registers cleanly
@@ -988,10 +1004,28 @@ export function createTowerMesh(
   hitMesh.layers.set(3);
   rig.root.add(hitMesh);
 
+  const restPitch = (rig.pitchGroup.userData.restPitch as number | undefined) ?? 0;
+  const releasePitch = (rig.pitchGroup.userData.releasePitch as number | undefined) ?? restPitch;
+  const restZ = (rig.pitchGroup.userData.restZ as number | undefined) ?? rig.pitchGroup.position.z;
+  const recoilZ = (rig.pitchGroup.userData.recoilZ as number | undefined) ?? restZ;
+  const muzzlePose: TowerMuzzlePose = {
+    localOffset: rig.muzzleOffset
+      .clone()
+      .sub(rig.yawGroup.position)
+      .sub(rig.pitchGroup.position),
+    pitchOffset: rig.pitchGroup.position.clone(),
+    yawPivotY: rig.yawGroup.position.y,
+    restPitch,
+    releasePitch,
+    restZ,
+    recoilZ,
+  };
+
   return {
     root: rig.root,
     turret: rig.yawGroup,
     muzzleOffset: rig.muzzleOffset,
+    muzzlePose,
     hitMesh,
   };
 }

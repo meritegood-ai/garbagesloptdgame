@@ -11,12 +11,17 @@ export interface EnemyRenderSample {
   heading: THREE.Vector3;
   phase: number;
   scale: number;
+  movementWeight?: number;
+  posture?: number;
   chillRatio?: number;
   hasWard?: boolean;
   wardRatio?: number;
   hitFlinch?: number;
+  flash?: number;
+  hitZone?: 'head' | 'torso' | 'legs';
   turnLean?: number;
   stunned?: boolean;
+  armorShed?: boolean;
 }
 
 type MaterialSlot = 'hide' | 'armor' | 'leather';
@@ -547,7 +552,7 @@ export class EnemyInstancedRenderer {
     chillRatio: number,
     hasWard: boolean,
     wardPulse: number,
-    hitFlinch: number,
+    flashRatio: number,
   ): THREE.Color {
     _col.setHex(baseHex);
     if (chillRatio > 0) {
@@ -556,8 +561,8 @@ export class EnemyInstancedRenderer {
     if (hasWard) {
       _col.lerp(_wardRimColor, 0.2 + 0.12 * wardPulse);
     }
-    if (hitFlinch > 0) {
-      _col.lerp(_hitFlashColor, 0.78 * hitFlinch);
+    if (flashRatio > 0) {
+      _col.lerp(_hitFlashColor, 0.78 * flashRatio);
     }
     return _col;
   }
@@ -627,9 +632,14 @@ export class EnemyInstancedRenderer {
       const hasWard = e.hasWard ?? false;
       const wardRatio = Math.max(0, Math.min(1, e.wardRatio ?? 1));
       const hitFlinch = Math.max(0, Math.min(1, e.hitFlinch ?? 0));
+      const flash = Math.max(0, Math.min(1, e.flash ?? 0));
+      const movementWeight = Math.max(0, Math.min(1.35, e.movementWeight ?? 1));
+      const posture = Math.max(0, Math.min(3, e.posture ?? 0));
+      const hitZone = e.hitZone ?? 'torso';
       const rawTurnLean = Math.max(-0.42, Math.min(0.42, e.turnLean ?? 0));
       const bankLean = -rawTurnLean * (1.0 - 0.18 * Math.abs(rawTurnLean));
       const stunned = e.stunned ?? false;
+      const armorShed = e.armorShed ?? false;
       const wardPulse = hasWard ? 0.5 + 0.5 * Math.sin(this.elapsedTime * 5.2 + e.id) : 0;
 
       // Combat & Status Reactions
@@ -637,6 +647,8 @@ export class EnemyInstancedRenderer {
       const flinchPitch = -0.36 * hitFlinch;
       const flinchTwist = flinchDir * 0.24 * hitFlinch;
       const flinchRoll = -flinchDir * 0.11 * hitFlinch;
+      const headImpact = hitZone === 'head' ? -0.52 * hitFlinch : 0;
+      const legImpact = hitZone === 'legs' ? hitFlinch : 0;
 
       const shiverRoll =
         chillRatio > 0 ? Math.sin(this.elapsedTime * 34.0 + e.id * 2.13) * 0.032 * chillRatio : 0;
@@ -679,7 +691,8 @@ export class EnemyInstancedRenderer {
       let headYawOff = 0;
       let bobY = 0;
 
-      const strideScale = stunned ? 0.08 : 1.0;
+      const strideScale =
+        (stunned ? 0.08 : 0.65 + 0.35 * movementWeight) * (armorShed ? 1.12 : 1);
 
       if (spec.locomotion === 'scurry') {
         const p = e.phase * 1.48;
@@ -868,12 +881,22 @@ export class EnemyInstancedRenderer {
         headRoll = torsoRoll * 0.45;
       }
 
+      const kneelWeight = Math.max(0, Math.min(1, posture - 1));
+      const crawlWeight = Math.max(0, Math.min(1, posture - 2));
+      const torsoDrop = s * (0.14 * kneelWeight + 0.22 * crawlWeight);
+      torsoPitch += 0.2 * kneelWeight + 0.55 * crawlWeight;
+      headPitch -= 0.1 * kneelWeight + 0.18 * crawlWeight;
+      armLPitch += 0.15 * kneelWeight + 0.42 * crawlWeight;
+      armRPitch += 0.15 * kneelWeight + 0.42 * crawlWeight;
+      legLPitch += 0.34 * kneelWeight + 0.56 * crawlWeight + 0.58 * legImpact;
+      legRPitch += 0.3 * kneelWeight + 0.62 * crawlWeight + 0.42 * legImpact;
+
       // Combine locomotion with combat/status reactions
       const finalTorsoPitch = torsoPitch + flinchPitch + stunSwayPitch;
       const finalTorsoYaw = yaw + torsoYawOff + flinchTwist + shiverYaw + stunSwayYaw;
       const finalTorsoRoll = torsoRoll + flinchRoll + shiverRoll + stunSwayRoll;
 
-      const finalHeadPitch = headPitch + flinchPitch * 0.95 + stunHeadPitch;
+      const finalHeadPitch = headPitch + flinchPitch * 0.55 + headImpact + stunHeadPitch;
       const finalHeadYaw = yaw + headYawOff - flinchTwist * 0.45 + shiverYaw * 1.2 + stunSwayYaw * 0.7;
       const finalHeadRoll = headRoll + flinchRoll * 0.65 + shiverRoll * 1.25 + stunHeadRoll;
 
@@ -895,7 +918,7 @@ export class EnemyInstancedRenderer {
         pool.torso,
         idx,
         baseX,
-        baseY + piv.torsoY * s + bobY,
+        baseY + piv.torsoY * s + bobY - torsoDrop,
         baseZ,
         finalTorsoPitch,
         finalTorsoYaw,
@@ -908,7 +931,7 @@ export class EnemyInstancedRenderer {
         pool.head,
         idx,
         headX,
-        baseY + piv.headY * s + bobY,
+        baseY + piv.headY * s + bobY - torsoDrop * 0.7,
         headZ,
         finalHeadPitch,
         finalHeadYaw,
@@ -921,7 +944,7 @@ export class EnemyInstancedRenderer {
         pool.armL,
         idx,
         baseX,
-        baseY + piv.armY * s + bobY * armBobFactor,
+        baseY + piv.armY * s + bobY * armBobFactor - torsoDrop * 0.45,
         baseZ,
         armLPitch + armPitchFlair,
         yaw + armLYawOff + flinchTwist * 0.55 + stunSwayYaw * 0.5,
@@ -934,7 +957,7 @@ export class EnemyInstancedRenderer {
         pool.armR,
         idx,
         baseX,
-        baseY + piv.armY * s + bobY * armBobFactor,
+        baseY + piv.armY * s + bobY * armBobFactor - torsoDrop * 0.45,
         baseZ,
         armRPitch + armPitchFlair,
         yaw + armRYawOff + flinchTwist * 0.55 + stunSwayYaw * 0.5,
@@ -970,30 +993,30 @@ export class EnemyInstancedRenderer {
         sz,
       );
 
-      // Apply per-part tints + Chilled frost-rime + Dark Ward cue + hit-flinch
+      // Rebuild every part tint from its archetype base so expired flashes cannot stick.
       pool.torso.setColorAt(
         idx,
-        this.applyPartTint(spec.tints.torso, chillRatio, hasWard, wardPulse, hitFlinch),
+        this.applyPartTint(spec.tints.torso, chillRatio, hasWard, wardPulse, flash),
       );
       pool.head.setColorAt(
         idx,
-        this.applyPartTint(spec.tints.head, chillRatio, hasWard, wardPulse, hitFlinch),
+        this.applyPartTint(spec.tints.head, chillRatio, hasWard, wardPulse, flash),
       );
       pool.armL.setColorAt(
         idx,
-        this.applyPartTint(spec.tints.armL, chillRatio, hasWard, wardPulse, hitFlinch),
+        this.applyPartTint(spec.tints.armL, chillRatio, hasWard, wardPulse, flash),
       );
       pool.armR.setColorAt(
         idx,
-        this.applyPartTint(spec.tints.armR, chillRatio, hasWard, wardPulse, hitFlinch),
+        this.applyPartTint(spec.tints.armR, chillRatio, hasWard, wardPulse, flash),
       );
       pool.legL.setColorAt(
         idx,
-        this.applyPartTint(spec.tints.legL, chillRatio, hasWard, wardPulse, hitFlinch),
+        this.applyPartTint(spec.tints.legL, chillRatio, hasWard, wardPulse, flash),
       );
       pool.legR.setColorAt(
         idx,
-        this.applyPartTint(spec.tints.legR, chillRatio, hasWard, wardPulse, hitFlinch),
+        this.applyPartTint(spec.tints.legR, chillRatio, hasWard, wardPulse, flash),
       );
 
       // Dark Ward arcane rim shell with subtle pulsing scale & strength modulation
