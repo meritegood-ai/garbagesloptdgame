@@ -4,6 +4,7 @@ export enum LevelId {
   SplitMergeChoke = 'split-merge-choke',
   TwinBranchRejoin = 'twin-branch-rejoin',
   ThreefoldBreach = 'threefold-breach',
+  BarrowBendSwitchbacks = 'barrow-bend-switchbacks',
 }
 
 export enum TowerArchetype {
@@ -60,6 +61,8 @@ export enum LaneId {
   BreachCenter = 'BreachCenter',
   BreachSouth = 'BreachSouth',
   BreachAerial = 'BreachAerial',
+  BarrowBendGround = 'BarrowBendGround',
+  BarrowBendAerial = 'BarrowBendAerial',
 }
 
 export enum PadCategory {
@@ -202,6 +205,7 @@ export interface LevelConfig {
   pads: BuildPadConfig[];
   padMap: Record<string, BuildPadConfig>;
   waves: WaveConfig[];
+  startingGold?: number;
   victoryMessage: string;
   nextLevelId?: LevelId;
   speedZone?: SpeedZoneConfig;

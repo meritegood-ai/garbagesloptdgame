@@ -30,6 +30,12 @@ interface BrazierEmberSpec {
   lightBaseZ: number;
 }
 
+export interface Level1LandmarkLayout {
+  keep?: { x: number; z: number };
+  breaches?: Array<{ x: number; z: number; rotationY: number }>;
+  cottages?: Array<[number, number, number]>;
+}
+
 const _pos = new THREE.Vector3();
 const _quat = new THREE.Quaternion();
 const _euler = new THREE.Euler();
@@ -178,9 +184,9 @@ function addGondorianGatehouse(
   brazierSpecs: BrazierEmberSpec[],
   bannerRecords: BannerGeoRecord[],
   arenaRoot: THREE.Group,
+  gx = 18.6,
+  gz = 1.0,
 ): void {
-  const gx = 18.6;
-  const gz = 1.0;
   const baseY = sampleHeight(gx, gz);
   const foot = -0.6;
 
@@ -1089,6 +1095,7 @@ export function buildLevel1Landmarks(
   arenaRoot: THREE.Group,
   pbr: PbrMaterialSet,
   sampleHeight: (x: number, z: number) => number,
+  layout: Level1LandmarkLayout = {},
 ): THREE.PointLight[] {
   const buckets: GeometryBuckets = {
     ashlar: [],
@@ -1105,19 +1112,40 @@ export function buildLevel1Landmarks(
   const ownedGeometries: THREE.BufferGeometry[] = [];
   const ownedMaterials: THREE.Material[] = [];
 
-  // 1. Right Gondorian Gatehouse / Keep (18.6, 0, 1.0)
-  addGondorianGatehouse(buckets, sampleHeight, brazierLights, brazierSpecs, bannerRecords, arenaRoot);
-
-  // 2. Left West Ravine Gate (-19.2, 0, -3.0) & Top North Gate (4.2, 0, -14.2)
-  addOrcBreachGate(buckets, sampleHeight, brazierSpecs, -19.2, -3.0, Math.PI * 0.5);
-  addOrcBreachGate(buckets, sampleHeight, brazierSpecs, 4.2, -14.2, 0);
-
-  // 3. 3 Valley Cottages & Timber Bridge
-  const cottageSites: Array<[number, number, number]> = [
+  const keep = layout.keep ?? { x: 18.6, z: 1.0 };
+  const breachSites = layout.breaches ?? [
+    { x: -19.2, z: -3.0, rotationY: Math.PI * 0.5 },
+    { x: 4.2, z: -14.2, rotationY: 0 },
+  ];
+  const cottageSites = layout.cottages ?? [
     [-11.0, 10.5, 0.35],
     [2.5, 11.2, -0.28],
     [-13.5, -10.8, -0.38],
   ];
+
+  addGondorianGatehouse(
+    buckets,
+    sampleHeight,
+    brazierLights,
+    brazierSpecs,
+    bannerRecords,
+    arenaRoot,
+    keep.x,
+    keep.z,
+  );
+
+  for (const breach of breachSites) {
+    addOrcBreachGate(
+      buckets,
+      sampleHeight,
+      brazierSpecs,
+      breach.x,
+      breach.z,
+      breach.rotationY,
+    );
+  }
+
+  // Valley cottages and a Level 1 timber bridge (removed to avoid lane clipping).
   for (const [cx, cz, rotY] of cottageSites) {
     addValleyCottage(buckets, sampleHeight, cx, cz, rotY);
   }

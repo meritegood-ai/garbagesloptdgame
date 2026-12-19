@@ -20,15 +20,15 @@
 
 ## 3. Real File & Export Map
 - **Procedural Locomotion System (`lib/game/locomotion/*`):** Wired into `lib/game/engine.ts` (`createIntruderRig`, `createInitialLocomotionState`, `disposeRigArchetypeCache`, `updateProceduralGait`, `assignLocomotionLOD`, `updateKinematicsFromTransform`, `applyAdditiveDynamics`, `triggerHitFlinch`, `triggerAttackSwing`). Zero per-frame allocations; clean disposal on teardown. Renderer samples now carry measured movement weight and HP posture for grounded, velocity-weighted articulation.
-  - `lib/game/engine.ts` — `IronhornGameEngine` (WebGL2 renderer, PMREM IBL, pooled combat/VFX/telemetry checkpoints, `getTelemetryExportJson()`, Level 1–5 routing, virtual `head`/`torso`/`legs` hitboxes, corrected previous/current kinematics, spring-damper `k=100/150, c=24/20`, pooled `160` blood droplets + `120` ring-buffer ground decals + `48` armor debris plates, 4-state locomotion machine `>60%`/`60–35%`/`35–10%`/`<=10%` HP with `0.30s` blend and renderer-side grounded kneel/crawl, continuous tower aim/muzzle pose, lane-relative VFX floors, reset pools on restart/level switch, Ironclad `<= 35% HP` `0.30s` rear-back/twist armor-rip (`-0.38` rad pitch, `0.42` twist, `0.85` arm-sweep, debris at `0.15s` beat) → exposed Skirmisher-speed sprint + `1.25x` incoming damage)
+  - `lib/game/engine.ts` — `IronhornGameEngine` (WebGL2 renderer, PMREM IBL, pooled combat/VFX/telemetry checkpoints, `getTelemetryExportJson()`, Level 1–6 routing, Level 6 starting-gold reset and camera framing, virtual `head`/`torso`/`legs` hitboxes, corrected previous/current kinematics, spring-damper `k=100/150, c=24/20`, pooled `160` blood droplets + `120` ring-buffer ground decals + `48` armor debris plates, 4-state locomotion machine `>60%`/`60–35%`/`35–10%`/`<=10%` HP with `0.30s` blend and renderer-side grounded kneel/crawl, continuous tower aim/muzzle pose, lane-relative VFX floors, reset pools on restart/level switch, Ironclad `<= 35% HP` `0.30s` rear-back/twist armor-rip (`-0.38` rad pitch, `0.42` twist, `0.85` arm-sweep, debris at `0.15s` beat) → exposed Skirmisher-speed sprint + `1.25x` incoming damage)
   - `lib/game/types.ts` — `LevelId`, `LaneId`, `TowerArchetype`, `EnemyArchetype`, `TelemetryCheckpoint`, `GameHudSnapshot`
-  - `lib/game/configs.ts` — `LEVEL_CONFIGS`, `TOWER_CONFIGS`, `ENEMY_CONFIGS`, `getLevelConfig`, `getWaveConfig`
+  - `lib/game/configs.ts` — `LEVEL_CONFIGS`, Level 6 lanes/pads/waves/starting gold, `TOWER_CONFIGS`, `ENEMY_CONFIGS`, `getLevelConfig`, `getWaveConfig`
   - `lib/game/graphicsConfig.ts` — `QUALITY_PRESETS`, `PBR_TEX_SIZE`, `MAX_ACTIVE_RAGDOLLS`
   - `lib/game/eventBus.ts` — `GameEventBus`
 - **Procedural PBR, Skins & Geometry:**
   - `lib/game/pbrMaterialFactory.ts` — `getTolkienPbrMaterials`, `disposePbrCache` (cached `granite`, `valleyGrass`, `warRoad`, `ashlar`, `slateRoof`, `charredTimber`, `orcIron`, `burnishedBrass`, `invaderHide`, `invaderArmor`, `invaderLeather`)
   - `lib/game/skinRegistry.ts` — `applyTolkienSkin` (`ironhorn-watch`, `lothlorien-vale`, `khazad-hold`, `ashlands-front`)
-  - `lib/game/meshFactory.ts` — `buildArenaForLevel`, `buildIronhornArena`, `buildShatteredCausewayArena`, `buildSplitMergeChokeArena`, `buildTwinBranchRejoinArena`, `createTowerMesh` (articulated muzzle pose), `disposeObjectTree`
+  - `lib/game/meshFactory.ts` — `buildArenaForLevel`, `buildIronhornArena`, `buildShatteredCausewayArena`, `buildSplitMergeChokeArena`, `buildTwinBranchRejoinArena`, `buildThreefoldBreachArena`, `buildBarrowBendSwitchbacksArena`, `createTowerMesh` (articulated muzzle pose), `disposeObjectTree`
   - `lib/game/level1TerrainBuilder.ts` — `sampleLevel1TerrainHeight`, `buildLevel1TerrainAndRoads`
   - `lib/game/level1LandmarkBuilder.ts` — `buildLevel1Landmarks`
   - `lib/game/level1FoliageBuilder.ts` — `buildLevel1FoliageAndCrags`
@@ -36,6 +36,7 @@
   - `lib/game/level3TerrainBuilder.ts` — `sampleLevel3TerrainHeight`, `buildLevel3SplitMergeChoke`
   - `lib/game/level4TerrainBuilder.ts` — `sampleLevel4TerrainHeight`, `buildLevel4TwinBranchRejoin`
   - `lib/game/level5TerrainBuilder.ts` — `sampleLevel5TerrainHeight`, `buildLevel5ThreefoldBreach`
+  - `lib/game/level6TerrainBuilder.ts` — `sampleLevel6TerrainHeight`, `buildLevel6BarrowBendSwitchbacks` (procedural road/verges, merged PBR landmarks and settlement dressing, pad-clearance guard)
 - **Instanced Rendering & VFX:**
   - `lib/game/towerMeshBuilder.ts` — `buildArticulatedTolkienTower`
   - `lib/game/towerInstancedRenderer.ts` — `TowerInstancedRenderer` (instanced twin Ballista barrels with alternating recoil)
@@ -44,7 +45,7 @@
   - `lib/game/combatVfxPool.ts` — `CombatVfxPool` (instanced arrows, bolts, boulders, frost shards, storm bolts, rings, particles, 2 pooled flash `PointLight`s)
   - `lib/game/tacticalOverlayManager.ts` — `TacticalOverlayManager`
 - **Procedural Audio & Music:**
-  - `lib/game/audioEngine.ts` — `audioEngine` (`TolkienAudioEngine`: `SFX`, `Ambience`, `Music` buses, `DynamicsCompressorNode`, `StereoPannerNode`, `duckMusic`, `localStorage` prefs)
+  - `lib/game/audioEngine.ts` — `audioEngine` (`TolkienAudioEngine`: `SFX`, `Ambience`, `Music` buses, `DynamicsCompressorNode`, `StereoPannerNode`, `duckMusic`, `localStorage` prefs; Level 6 reuses the existing Calculated Siege track)
   - `lib/game/musicSynth.ts` — `MusicSynth` (mandolin, wood flute, clarinet, violin, war horn, drums, metallic clang, `stopAllImmediate`)
   - `lib/game/musicScoreLevel1.ts` — `Level1ScoreSequencer` (120 BPM lookahead sequencer, `triggerClashStinger`, `playCadence`)
   - `lib/game/musicEngine.ts` — `musicEngine` (`Level1MusicRouter` gated strictly to `LevelId.IronhornPass`)
@@ -64,3 +65,12 @@
 - Villager economy, destructible houses/towers, repair priority queue, long-leash raiding orcs, inter-wave repair/early-call loop.
 - Elevation movement scaling, 3D path height, cross-map resource carryover, Level 3 Siege & Runes tuning, bulk agent level generation.
 - Levels 2–5 Balance Pass (L2 currently leaks enemies; defer L3–L5 tuning until post-rework).
+
+## 6. Level 6 Implementation and Verification Notes
+- **Root cause:** Level 6 had a parallel terrain/landmark implementation rather than the Level 1 build pipeline. Its separate terrain sampler, road/verge meshes, pad visuals, and simplified static landmarks did not use Level 1's sculpted PBR road/kerbs/pad plinths or its animated landmark update/disposal hook. This was the Level 6-specific parity gap; the existing level switch already reapplies the active Tolkien skin and the `LEVEL_ORDER`-driven HUD already includes Level 6.
+- **Fix:** Level 6 now adapts its ground route to Level 1's `PrimaryGround` lane contract and calls `buildLevel1TerrainAndRoads`, `sampleLevel1TerrainHeight`, and `buildLevel1Landmarks`. The landmark builder accepts optional Keep/breach/cottage coordinates while preserving Level 1 defaults, so Level 6 gets the same Gondorian/Orc/settlement meshes, PBR materials, shadow flags, brazier/banner animation, and `disposeLevelEnv()` teardown. Its Hill-Burrows/crags/woodland remain merged with shared PBR materials.
+- The road-clearance check now uses the shared `2.4m` road width and the actual `1.98m` maximum Level 1 pad-plinth radius, requiring `1.2m + 1.98m + 0.55m margin = 3.73m` from the sampled ground-route centerline. The breach-side flank pad was moved away from the first bend. Existing pad raycast-layer registration and Level 6 wave lane keys remain connected to the existing engine pipelines.
+- **Pad clearance correction:** Runtime validation exposed `BB_06` at `(13, 5)` with `3.52m` ground-route clearance. Moved it to `(13, 9)`, retaining the Granite Bend coverage while moving it clear of the S-curve and nearby cottage footprint. The sampled Catmull-Rom path gives approximately `6.6m` minimum clearance; all remaining Level 6 pads were audited against the same `3.73m` guard and remain at or above the requested `3.85m` minimum.
+- **Active workspace diagnostic fixed:** the current TypeScript language service reports `compilerOption 'baseUrl' is deprecated` at `tsconfig.json`. Removed `baseUrl`; the `@/*` paths alias remains configured relative to the config file, which TypeScript supports without `baseUrl`.
+- Files changed in the Level 6 parity follow-up: `lib/game/level1LandmarkBuilder.ts`, `lib/game/level6TerrainBuilder.ts`, `lib/game/configs.ts`, `tsconfig.json`, and `.agent/HANDOFF.md`.
+- Workspace Problems reported no errors for Level 6/integration source files. `node scripts/fast-qa.mjs` passed its configured headless WebGL cycle (`ok: true`, `tscOk: true`, no console/page errors or context loss, `<120` calls, flat resources) for Levels 1–5; its level cycle does not include Level 6. Level 6 Wave 1, visuals, draw-call/resource telemetry, and live audio remain unverified.

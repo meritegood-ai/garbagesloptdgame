@@ -1549,6 +1549,7 @@ export class TolkienAudioEngine {
     if (levelId === 'split-merge-choke') return '/assets/audio/The_Great_Machine_Falls.mp3';
     if (levelId === 'twin-branch-rejoin') return '/assets/audio/Calculated_Siege.mp3';
     if (levelId === 'threefold-breach') return '/assets/audio/Iron_Pulse.mp3';
+    if (levelId === 'barrow-bend-switchbacks') return '/assets/audio/Calculated_Siege.mp3';
     return null;
   }
 
@@ -1616,9 +1617,10 @@ export class TolkienAudioEngine {
     if (
       this.actionLevelId === 'split-merge-choke' ||
       this.actionLevelId === 'twin-branch-rejoin' ||
-      this.actionLevelId === 'threefold-breach'
+      this.actionLevelId === 'threefold-breach' ||
+      this.actionLevelId === 'barrow-bend-switchbacks'
     ) {
-      return 2.4; // +7.6 dB lift for Levels 3-5
+      return 2.4; // +7.6 dB lift for Levels 3-6
     }
     return 1.0;
   }

@@ -9,6 +9,7 @@ import { buildLevel2ShatteredCauseway } from './level2TerrainBuilder';
 import { buildLevel3SplitMergeChoke } from './level3TerrainBuilder';
 import { buildLevel4TwinBranchRejoin } from './level4TerrainBuilder';
 import { buildLevel5ThreefoldBreach } from './level5TerrainBuilder';
+import { buildLevel6BarrowBendSwitchbacks } from './level6TerrainBuilder';
 import { buildArticulatedTolkienTower } from './towerMeshBuilder';
 import {
   ENEMY_CONFIGS,
@@ -187,6 +188,9 @@ export function buildArenaForLevel(
   if (levelId === LevelId.ThreefoldBreach) {
     return buildThreefoldBreachArena(scene, maxAnisotropy);
   }
+  if (levelId === LevelId.BarrowBendSwitchbacks) {
+    return buildBarrowBendSwitchbacksArena(scene, maxAnisotropy);
+  }
   return buildIronhornArena(scene, maxAnisotropy);
 }
 
@@ -214,6 +218,8 @@ function buildFlowArrowsForLevel(
     [LaneId.BreachCenter]: 0x34d399,
     [LaneId.BreachSouth]: 0x38bdf8,
     [LaneId.BreachAerial]: 0xf87171,
+    [LaneId.BarrowBendGround]: 0xfbbf24,
+    [LaneId.BarrowBendAerial]: 0xf87171,
   };
 
   (Object.keys(levelCfg.lanes) as LaneId[]).forEach((lane) => {
@@ -226,7 +232,10 @@ function buildFlowArrowsForLevel(
     const isAir =
       lane === LaneId.AerialCorridor ||
       lane === LaneId.CausewayAerial ||
-      lane === LaneId.BreachAerial;
+      lane === LaneId.BreachAerial ||
+      lane === LaneId.ChokeAerial ||
+      lane === LaneId.BranchAerial ||
+      lane === LaneId.BarrowBendAerial;
     const count = isAir ? 8 : 12;
     const color = arrowColors[lane] ?? 0xfbbf24;
 
@@ -1278,6 +1287,29 @@ export function buildThreefoldBreachArena(
   const pbr = getTolkienPbrMaterials(PBR_TEX_SIZE, maxAnisotropy);
 
   buildLevel5ThreefoldBreach(arenaRoot, levelCfg, pbr);
+
+  const flowArrowGroups = buildFlowArrowsForLevel(arenaRoot, levelCfg);
+  const { padHitMeshes, padVisuals } = buildPadsForLevel(arenaRoot, levelCfg.pads, false);
+
+  scene.add(arenaRoot);
+  return {
+    arenaRoot,
+    padHitMeshes,
+    padVisuals,
+    flowArrowGroups,
+    citadelBraziers: [],
+  };
+}
+
+export function buildBarrowBendSwitchbacksArena(
+  scene: THREE.Scene,
+  maxAnisotropy: number,
+): ArenaBuildResult {
+  const levelCfg = getLevelConfig(LevelId.BarrowBendSwitchbacks);
+  const arenaRoot = new THREE.Group();
+  const pbr = getTolkienPbrMaterials(PBR_TEX_SIZE, maxAnisotropy);
+
+  buildLevel6BarrowBendSwitchbacks(arenaRoot, levelCfg, pbr);
 
   const flowArrowGroups = buildFlowArrowsForLevel(arenaRoot, levelCfg);
   const { padHitMeshes, padVisuals } = buildPadsForLevel(arenaRoot, levelCfg.pads, false);

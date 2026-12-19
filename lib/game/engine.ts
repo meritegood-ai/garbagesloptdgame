@@ -1158,6 +1158,13 @@ export class IronhornGameEngine {
   }
 
   public resetCamera(): void {
+    if (this.currentLevelId === LevelId.BarrowBendSwitchbacks) {
+      this.targetCamYaw = 0.03;
+      this.targetCamPitch = 0.94;
+      this.targetCamDistance = 58;
+      this.targetCamTarget.set(-0.5, 0, 0.5);
+      return;
+    }
     this.targetCamYaw = 0;
     this.targetCamPitch = 0.84;
     this.targetCamDistance = 30;
@@ -1770,7 +1777,8 @@ export class IronhornGameEngine {
     // Reset game state (keep monotonic ID counters intact so React keys never collide)
     this.phase = GamePhase.Planning;
     this.lives = STARTING_LIVES;
-    this.gold = STARTING_GOLD;
+    const startingGold = this.levelConfig.startingGold ?? STARTING_GOLD;
+    this.gold = startingGold;
     this.waveNumber = 1;
     this.isEndless = false;
     this.isPaused = false;
@@ -1781,7 +1789,7 @@ export class IronhornGameEngine {
     this.earlyCallBonusEarned = 0;
     this.totalDamageDealt = 0;
     this.totalOverkillDamage = 0;
-    this.cumulativeGoldEarned = STARTING_GOLD;
+    this.cumulativeGoldEarned = startingGold;
     this.currentWaveTotalHp = computeWaveTotalHp(getWaveConfig(1, this.currentLevelId));
     this.ownedRunestones = [];
     this.pendingDraft = null;
@@ -2910,8 +2918,17 @@ export class IronhornGameEngine {
       const cos = Math.cos(this.camYaw);
       this.targetCamTarget.x += (right * cos - forward * sin) * panSpeed;
       this.targetCamTarget.z += (-right * sin - forward * cos) * panSpeed;
-      this.targetCamTarget.x = THREE.MathUtils.clamp(this.targetCamTarget.x, -14, 14);
-      this.targetCamTarget.z = THREE.MathUtils.clamp(this.targetCamTarget.z, -10, 10);
+      const isBarrowBend = this.currentLevelId === LevelId.BarrowBendSwitchbacks;
+      this.targetCamTarget.x = THREE.MathUtils.clamp(
+        this.targetCamTarget.x,
+        isBarrowBend ? -26 : -14,
+        isBarrowBend ? 26 : 14,
+      );
+      this.targetCamTarget.z = THREE.MathUtils.clamp(
+        this.targetCamTarget.z,
+        isBarrowBend ? -18 : -10,
+        isBarrowBend ? 18 : 10,
+      );
     }
 
     const lambda = 10;
@@ -3018,7 +3035,8 @@ export class IronhornGameEngine {
         lane === LaneId.CausewayAerial ||
         lane === LaneId.ChokeAerial ||
         lane === LaneId.BranchAerial ||
-        lane === LaneId.BreachAerial;
+        lane === LaneId.BreachAerial ||
+        lane === LaneId.BarrowBendAerial;
       for (const child of group.children) {
         child.userData.phase = (child.userData.phase + dt * 0.16) % 1;
         curve.getPointAt(child.userData.phase, _v2);

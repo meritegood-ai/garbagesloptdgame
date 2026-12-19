@@ -2432,6 +2432,184 @@ export const THREEFOLD_BREACH_WAVES: WaveConfig[] = [
   },
 ];
 
+// ==================== LEVEL 6: BARROW-BEND SWITCHBACKS ====================
+
+export const BARROW_BEND_LANE_WAYPOINTS: Partial<Record<LaneId, Vec3Data[]>> = {
+  [LaneId.BarrowBendGround]: [
+    { x: -27, y: 0.15, z: 0 },
+    { x: -22, y: 0.15, z: 0 },
+    { x: -18, y: 0.15, z: -4 },
+    { x: -14, y: 0.15, z: -7 },
+    { x: -5, y: 0.15, z: -7 },
+    { x: 0, y: 0.15, z: -6 },
+    { x: 2, y: 0.15, z: -3 },
+    { x: 0, y: 0.15, z: 0 },
+    { x: -6, y: 0.15, z: 1 },
+    { x: -14, y: 0.15, z: 1 },
+    { x: -18, y: 0.15, z: 4 },
+    { x: -16, y: 0.15, z: 8 },
+    { x: -10, y: 0.15, z: 10 },
+    { x: -3, y: 0.15, z: 10 },
+    { x: 2, y: 0.15, z: 7 },
+    { x: 6, y: 0.15, z: 5 },
+    { x: 10, y: 0.15, z: 3 },
+    { x: 12, y: 0.15, z: 0 },
+    { x: 10, y: 0.15, z: -3 },
+    { x: 8, y: 0.15, z: -5 },
+    { x: 12, y: 0.15, z: -7 },
+    { x: 17, y: 0.15, z: -7 },
+    { x: 21, y: 0.15, z: -6 },
+    { x: 23, y: 0.15, z: -3 },
+    { x: 22, y: 0.15, z: 0 },
+    { x: 19, y: 0.15, z: 3 },
+    { x: 19, y: 0.15, z: 5 },
+    { x: 23, y: 0.15, z: 7 },
+    { x: 26, y: 0.15, z: 4 },
+  ],
+  [LaneId.BarrowBendAerial]: [
+    { x: -27, y: 4.4, z: -11 },
+    { x: -18, y: 4.6, z: -4 },
+    { x: -8, y: 4.6, z: 5 },
+    { x: 2, y: 4.8, z: -4 },
+    { x: 11, y: 4.8, z: 5 },
+    { x: 19, y: 4.6, z: -2 },
+    { x: 26, y: 4.2, z: 4 },
+  ],
+};
+
+const RAW_BARROW_BEND_PADS: Array<Omit<BuildPadConfig, 'adjacentPadIds'>> = [
+  { id: 'BB_01', label: 'First Fold Interior', category: PadCategory.PrimeJunction, position: { x: -10, y: 0, z: -3 }, rangeBonusMultiplier: 1.08 },
+  { id: 'BB_02', label: 'Ridge Fold Interior', category: PadCategory.PrimeJunction, position: { x: -10, y: 0, z: 5.5 }, rangeBonusMultiplier: 1.08 },
+  { id: 'BB_03', label: 'Breach Flank', category: PadCategory.Standard, position: { x: -24, y: 0, z: -8 }, rangeBonusMultiplier: 1.0 },
+  { id: 'BB_04', label: 'West Ridge Overlook', category: PadCategory.ElevatedOverlook, position: { x: -4, y: 0, z: -12 }, rangeBonusMultiplier: 1.12 },
+  { id: 'BB_05', label: 'Granite Bend North', category: PadCategory.Chokepoint, position: { x: 9, y: 0, z: 10 }, rangeBonusMultiplier: 1.0 },
+  { id: 'BB_06', label: 'Granite Bend South', category: PadCategory.Chokepoint, position: { x: 13, y: 0, z: 9 }, rangeBonusMultiplier: 1.0 },
+  { id: 'BB_07', label: 'Lower Switchback', category: PadCategory.ElevatedOverlook, position: { x: 15, y: 0, z: -13 }, rangeBonusMultiplier: 1.12 },
+  { id: 'BB_08', label: 'Outer South Flank', category: PadCategory.Standard, position: { x: 23, y: 0, z: -12 }, rangeBonusMultiplier: 1.0 },
+  { id: 'BB_09', label: 'Keepward Overlook', category: PadCategory.ElevatedOverlook, position: { x: 27, y: 0, z: 11 }, rangeBonusMultiplier: 1.12 },
+  { id: 'BB_10', label: 'North Breach Flank', category: PadCategory.Standard, position: { x: -24, y: 0, z: 8 }, rangeBonusMultiplier: 1.0 },
+  { id: 'BB_11', label: 'West Terrace', category: PadCategory.Standard, position: { x: -28, y: 0, z: 13 }, rangeBonusMultiplier: 1.0 },
+  { id: 'BB_12', label: 'East Crag Overlook', category: PadCategory.ElevatedOverlook, position: { x: 3, y: 0, z: -13 }, rangeBonusMultiplier: 1.12 },
+  { id: 'BB_13', label: 'Outer Ridge Flank', category: PadCategory.Standard, position: { x: -14, y: 0, z: -13 }, rangeBonusMultiplier: 1.0 },
+];
+
+export const BARROW_BEND_BUILD_PADS: BuildPadConfig[] = RAW_BARROW_BEND_PADS.map((pad) => {
+  const adjacentPadIds = RAW_BARROW_BEND_PADS.filter((other) => {
+    if (other.id === pad.id) return false;
+    const dx = other.position.x - pad.position.x;
+    const dz = other.position.z - pad.position.z;
+    return Math.hypot(dx, dz) <= ADJACENCY_LINK_RADIUS;
+  }).map((other) => other.id);
+  return { ...pad, adjacentPadIds };
+});
+
+export const BARROW_BEND_BUILD_PAD_MAP: Record<string, BuildPadConfig> = Object.fromEntries(
+  BARROW_BEND_BUILD_PADS.map((pad) => [pad.id, pad]),
+);
+
+export const BARROW_BEND_WAVES: WaveConfig[] = [
+  {
+    waveNumber: 1, title: 'Breach-Side Scouts', subtitle: 'Goblin scouts probe the outer flank before the first fold.',
+    clearBonusGold: 72, dropsRunestone: false, hpMultiplier: 1.08, defenseMultiplier: 1.02,
+    groups: [{ lane: LaneId.BarrowBendGround, enemy: EnemyArchetype.GoblinSkirmisher, count: 10, interval: 0.82, startDelay: 0.4 }],
+  },
+  {
+    waveNumber: 2, title: 'Burrow-Ridge Brood', subtitle: 'Broodlings race the parallel switchback legs.',
+    clearBonusGold: 78, dropsRunestone: false, hpMultiplier: 1.14, defenseMultiplier: 1.03,
+    groups: [{ lane: LaneId.BarrowBendGround, enemy: EnemyArchetype.Broodling, count: 16, interval: 0.58, startDelay: 0.3 }],
+  },
+  {
+    waveNumber: 3, title: 'Ironclad Fold', subtitle: 'Armored Orcs press the first interior crossfire; invest in primers.',
+    clearBonusGold: 86, dropsRunestone: false, hpMultiplier: 1.22, defenseMultiplier: 1.08,
+    groups: [
+      { lane: LaneId.BarrowBendGround, enemy: EnemyArchetype.IroncladOrc, count: 6, interval: 1.05, startDelay: 0.5 },
+      { lane: LaneId.BarrowBendGround, enemy: EnemyArchetype.GoblinSkirmisher, count: 8, interval: 0.62, startDelay: 1.7 },
+    ],
+  },
+  {
+    waveNumber: 4, title: 'Warded Lanterns', subtitle: 'Wraith-Warded Cultists demand a deliberate primer-and-detonator cycle.',
+    clearBonusGold: 92, dropsRunestone: true, hpMultiplier: 1.3, defenseMultiplier: 1.1,
+    groups: [
+      { lane: LaneId.BarrowBendGround, enemy: EnemyArchetype.WraithWardedCultist, count: 8, interval: 0.9, startDelay: 0.4 },
+      { lane: LaneId.BarrowBendAerial, enemy: EnemyArchetype.FellWyvern, count: 5, interval: 1.05, startDelay: 1.1 },
+    ],
+  },
+  {
+    waveNumber: 5, title: 'S-Curve Ambush', subtitle: 'Shamans ward an Ironclad column around the granite outcrop.',
+    clearBonusGold: 100, dropsRunestone: false, hpMultiplier: 1.4, defenseMultiplier: 1.12,
+    groups: [
+      { lane: LaneId.BarrowBendGround, enemy: EnemyArchetype.DarkShaman, count: 5, interval: 1.1, startDelay: 0.4 },
+      { lane: LaneId.BarrowBendGround, enemy: EnemyArchetype.IroncladOrc, count: 8, interval: 0.9, startDelay: 1.2 },
+    ],
+  },
+  {
+    waveNumber: 6, title: 'Switchback Skies', subtitle: 'Wyverns cross the ridge while armored raiders fill both folds.',
+    clearBonusGold: 108, dropsRunestone: false, hpMultiplier: 1.5, defenseMultiplier: 1.15,
+    groups: [
+      { lane: LaneId.BarrowBendAerial, enemy: EnemyArchetype.FellWyvern, count: 9, interval: 0.78, startDelay: 0.4 },
+      { lane: LaneId.BarrowBendGround, enemy: EnemyArchetype.IroncladOrc, count: 8, interval: 0.9, startDelay: 0.8 },
+      { lane: LaneId.BarrowBendGround, enemy: EnemyArchetype.BroodSpider, count: 5, interval: 1.0, startDelay: 2.1 },
+    ],
+  },
+  {
+    waveNumber: 7, title: 'Crag-Ward Host', subtitle: 'Warded troops and a fast brood rush split pressure between early coverage and the S-curve.',
+    clearBonusGold: 116, dropsRunestone: false, hpMultiplier: 1.62, defenseMultiplier: 1.18,
+    groups: [
+      { lane: LaneId.BarrowBendGround, enemy: EnemyArchetype.WraithWardedCultist, count: 9, interval: 0.82, startDelay: 0.4 },
+      { lane: LaneId.BarrowBendGround, enemy: EnemyArchetype.Broodling, count: 12, interval: 0.55, startDelay: 1.2 },
+      { lane: LaneId.BarrowBendAerial, enemy: EnemyArchetype.FellWyvern, count: 6, interval: 0.9, startDelay: 2.0 },
+    ],
+  },
+  {
+    waveNumber: 8, title: 'Ironclad Siege Column', subtitle: 'A Siege Troll leads an armored push through the compound bend.',
+    clearBonusGold: 126, dropsRunestone: true, hpMultiplier: 1.78, defenseMultiplier: 1.2,
+    groups: [
+      { lane: LaneId.BarrowBendGround, enemy: EnemyArchetype.ArmoredSiegeTroll, count: 1, interval: 2.0, startDelay: 0.5 },
+      { lane: LaneId.BarrowBendGround, enemy: EnemyArchetype.IroncladOrc, count: 10, interval: 0.8, startDelay: 1.3 },
+      { lane: LaneId.BarrowBendGround, enemy: EnemyArchetype.WraithWardedCultist, count: 6, interval: 0.9, startDelay: 2.4 },
+    ],
+  },
+  {
+    waveNumber: 9, title: 'The Long Fold', subtitle: 'A dense mixed host tests overlap, upgrades, and aerial coverage.',
+    clearBonusGold: 136, dropsRunestone: false, hpMultiplier: 1.95, defenseMultiplier: 1.22,
+    groups: [
+      { lane: LaneId.BarrowBendGround, enemy: EnemyArchetype.BroodSpider, count: 9, interval: 0.75, startDelay: 0.3 },
+      { lane: LaneId.BarrowBendGround, enemy: EnemyArchetype.DarkShaman, count: 7, interval: 0.85, startDelay: 0.9 },
+      { lane: LaneId.BarrowBendAerial, enemy: EnemyArchetype.FellWyvern, count: 9, interval: 0.72, startDelay: 1.4 },
+    ],
+  },
+  {
+    waveNumber: 10, title: 'Two-Front Breaker', subtitle: 'Two Siege Trolls force a kill-box before the short Keep approach.',
+    clearBonusGold: 148, dropsRunestone: false, hpMultiplier: 2.12, defenseMultiplier: 1.25,
+    groups: [
+      { lane: LaneId.BarrowBendGround, enemy: EnemyArchetype.ArmoredSiegeTroll, count: 2, interval: 3.0, startDelay: 0.5 },
+      { lane: LaneId.BarrowBendGround, enemy: EnemyArchetype.IroncladOrc, count: 10, interval: 0.78, startDelay: 1.3 },
+      { lane: LaneId.BarrowBendAerial, enemy: EnemyArchetype.FellWyvern, count: 8, interval: 0.8, startDelay: 2.1 },
+    ],
+  },
+  {
+    waveNumber: 11, title: 'Barrow-Bend Host', subtitle: 'Warded cultists, shamans, and wyverns screen the final armored column.',
+    clearBonusGold: 160, dropsRunestone: false, hpMultiplier: 2.34, defenseMultiplier: 1.28,
+    groups: [
+      { lane: LaneId.BarrowBendGround, enemy: EnemyArchetype.WraithWardedCultist, count: 11, interval: 0.72, startDelay: 0.4 },
+      { lane: LaneId.BarrowBendGround, enemy: EnemyArchetype.DarkShaman, count: 8, interval: 0.78, startDelay: 1.0 },
+      { lane: LaneId.BarrowBendGround, enemy: EnemyArchetype.IroncladOrc, count: 12, interval: 0.7, startDelay: 1.8 },
+      { lane: LaneId.BarrowBendAerial, enemy: EnemyArchetype.FellWyvern, count: 10, interval: 0.68, startDelay: 2.2 },
+    ],
+  },
+  {
+    waveNumber: 12, title: 'The Barrow-Bend Warlord', subtitle: 'Siege Trolls and full warbands surge through every bend to the Keep.',
+    clearBonusGold: 190, dropsRunestone: true, hpMultiplier: 2.72, defenseMultiplier: 1.34,
+    groups: [
+      { lane: LaneId.BarrowBendGround, enemy: EnemyArchetype.ArmoredSiegeTroll, count: 2, interval: 3.0, startDelay: 0.5 },
+      { lane: LaneId.BarrowBendGround, enemy: EnemyArchetype.DarkShaman, count: 8, interval: 0.72, startDelay: 1.4 },
+      { lane: LaneId.BarrowBendGround, enemy: EnemyArchetype.WraithWardedCultist, count: 10, interval: 0.7, startDelay: 2.1 },
+      { lane: LaneId.BarrowBendGround, enemy: EnemyArchetype.IroncladOrc, count: 14, interval: 0.62, startDelay: 2.8 },
+      { lane: LaneId.BarrowBendAerial, enemy: EnemyArchetype.FellWyvern, count: 12, interval: 0.62, startDelay: 3.2 },
+    ],
+  },
+];
+
 export const LEVEL_CONFIGS: Record<LevelId, LevelConfig> = {
   [LevelId.IronhornPass]: {
     id: LevelId.IronhornPass,
@@ -2547,9 +2725,31 @@ export const LEVEL_CONFIGS: Record<LevelId, LevelConfig> = {
     padMap: THREEFOLD_BREACH_BUILD_PAD_MAP,
     waves: THREEFOLD_BREACH_WAVES,
     victoryMessage: 'The Threefold Siege has been broken at the Convergence Bastion!',
+    nextLevelId: LevelId.BarrowBendSwitchbacks,
     bgHex: 0x10141c,
     fogHex: 0x10141c,
     fogDensity: 0.0105,
+  },
+  [LevelId.BarrowBendSwitchbacks]: {
+    id: LevelId.BarrowBendSwitchbacks,
+    number: 6,
+    name: 'Barrow-Bend Switchbacks',
+    shortLabel: 'Level 6: Barrow-Bend Switchbacks',
+    subtitle: 'A breach-side double fold winds past Hill-Burrows, granite crags, and the Keep hairpin.',
+    mechanicTag: 'Double Switchback → Compound S-Curve → Keep Hairpin',
+    lanes: BARROW_BEND_LANE_WAYPOINTS,
+    laneLabels: {
+      [LaneId.BarrowBendGround]: 'Barrow-Bend Road',
+      [LaneId.BarrowBendAerial]: 'Ridge Crosswind',
+    },
+    pads: BARROW_BEND_BUILD_PADS,
+    padMap: BARROW_BEND_BUILD_PAD_MAP,
+    waves: BARROW_BEND_WAVES,
+    startingGold: 225,
+    victoryMessage: 'The Barrow-Bend Warlord has fallen before the Keep gatehouse!',
+    bgHex: 0x111713,
+    fogHex: 0x111713,
+    fogDensity: 0.0095,
   },
 };
 
@@ -2559,6 +2759,7 @@ export const LEVEL_ORDER: LevelId[] = [
   LevelId.SplitMergeChoke,
   LevelId.TwinBranchRejoin,
   LevelId.ThreefoldBreach,
+  LevelId.BarrowBendSwitchbacks,
 ];
 
 export function getLevelConfig(levelId: LevelId): LevelConfig {
@@ -2581,8 +2782,11 @@ export function getWaveConfig(
   const isSplitMerge = levelId === LevelId.SplitMergeChoke;
   const isTwinBranch = levelId === LevelId.TwinBranchRejoin;
   const isThreefold = levelId === LevelId.ThreefoldBreach;
+  const isBarrowBend = levelId === LevelId.BarrowBendSwitchbacks;
 
-  const mainLane = isThreefold
+  const mainLane = isBarrowBend
+    ? LaneId.BarrowBendGround
+    : isThreefold
     ? LaneId.BreachCenter
     : isTwinBranch
       ? LaneId.BranchNorth
@@ -2591,7 +2795,9 @@ export function getWaveConfig(
         : isCauseway
           ? LaneId.CausewayNWtoNE
           : LaneId.PrimaryGround;
-  const flankLane = isThreefold
+  const flankLane = isBarrowBend
+    ? LaneId.BarrowBendGround
+    : isThreefold
     ? LaneId.BreachNorth
     : isTwinBranch
       ? LaneId.BranchSouth
@@ -2600,8 +2806,10 @@ export function getWaveConfig(
         : isCauseway
           ? LaneId.CausewaySWtoSE
           : LaneId.NorthFlank;
-  const southLane = isThreefold ? LaneId.BreachSouth : flankLane;
-  const airLane = isThreefold
+  const southLane = isBarrowBend ? LaneId.BarrowBendGround : isThreefold ? LaneId.BreachSouth : flankLane;
+  const airLane = isBarrowBend
+    ? LaneId.BarrowBendAerial
+    : isThreefold
     ? LaneId.BreachAerial
     : isTwinBranch
       ? LaneId.BranchAerial
